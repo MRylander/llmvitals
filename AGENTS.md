@@ -1,0 +1,104 @@
+# AGENTS.md — llmvitals
+
+## Overview
+
+llmvitals is a hosted, web-based monitoring dashboard. A user opens a
+public URL in their browser and sees the live status of their locally
+running `llama-server`. llama.cpp is the first and only supported backend
+for this build; the name and metric model are backend-neutral by design.
+
+## The three pillars
+
+This repository is operated on three pillars: **intent**, **tests**, and
+**implementation**.
+
+- **Intent** describes what the code should do: behaviors, API contracts,
+  and important business rules.
+- **Tests** enforce that the code does what the intent says.
+- **Implementation** is the code that does the work.
+
+When there is a conflict, **the intent wins**: a failing test or diverging
+implementation is a signal that the test or the code is wrong. If you
+believe the intent itself is stale or wrong, raise it and update the
+intent first — never silently override the intent, and never silently
+override a test.
+
+## Intents and documentation
+
+- Intent lives in intent files under `intents/`: one file per intent,
+  named after the area it covers (e.g. `intents/auth.md`). In large or
+  complex areas, `intents/` may grow into a nested structure with
+  subdirectories as needed.
+- `INTENTS.md` at the repo root serves as the lookup directory: a list of
+  every intent file with a one-line summary of what it covers. Its
+  purpose is efficient lookup — finding the right intent quickly, and
+  loading only the context relevant to the task at hand rather than
+  every intent. Keep it in sync.
+- Every public API and every important business rule should have an
+  intent. When you find an area that does not have one, add it.
+- Intent files are simple and easy for humans to understand and review.
+  Each states: **Purpose** — what the area does; **Behavior and rules** —
+  what it must do, including error behavior and edge cases where they
+  matter; **Non-goals** — what it does *not* do, when that clarifies
+  scope.
+
+## Working agreement
+
+Every task in this repository follows:
+
+1. **Understand** what is being asked before touching anything.
+2. **Orient** — start by reading `AGENTS.md` and `INTENTS.md` before any
+   further investigation into the current state of the repository, so
+   that any change becomes a cohesive part of the whole.
+3. **Propose** — describe your understanding of what needs to be done and
+   how you propose to accomplish it. Incorporate the user's feedback
+   before implementing.
+4. **Implement** — only after the user gives the go-ahead:
+   a. First, update or create the intent describing the desired behavior
+      — any behavioral change MUST be documented in an intent before it
+      is implemented.
+   b. Write tests for that behavior (test-driven development), run them,
+      and confirm they fail before changing any code. A test that passes
+      before the change is not validating the new behavior — fix the test
+      until it fails for the right reason.
+   c. Implement until the new tests pass.
+5. **Verify** — all behaviors are covered by tests, and all tests pass,
+   including pre-existing ones: a change must not break an existing test
+   unless it implements an explicit, documented behavioral change.
+   Linting and code style checks pass as well.
+6. **Keep docs in sync** — if the work changed structure or behavior,
+   update the relevant intent files, the `INTENTS.md` index, and the
+   structure section of `AGENTS.md` in the same change.
+
+When planning and implementing, consider edge cases and boundary
+conditions, input validation, error handling, and security concerns;
+tests should cover these where feasible.
+
+## Repository structure
+
+The repository is new and contains no application code yet. Current
+contents:
+
+- `AGENTS.md` — this file: the operating philosophy, conventions, and
+  working agreement for anyone (human or agent) working in this repo.
+- `INTENTS.md` — lookup directory of the intent files.
+- `intents/` — intent files: what the code is supposed to do.
+- `repo-init.md` — the initialization prompt used to set up this
+  repository's working philosophy.
+- `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`,
+  `GEMINI.md` — thin pointer files that direct other coding tools to this
+  file; never duplicate this file's content there.
+- `LICENSE` — Apache-2.0.
+
+As the codebase takes shape, this section grows: entry points,
+architectural patterns, important data models, schemas, and code
+patterns.
+
+## Getting started (blank repo)
+
+This repository is still blank: there is no application code yet, so this
+file, `INTENTS.md`, and the seed intent in `intents/` are the only
+context. Until the repository has grown enough to develop on its own
+(code, tests, and intents covering the whole), revisit `repo-init.md` as
+part of each task. When that is no longer needed, remove this section and
+the reference.
