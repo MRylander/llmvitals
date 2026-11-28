@@ -76,9 +76,27 @@ tests should cover these where feasible.
 
 ## Repository structure
 
-The repository is new and contains no application code yet. Current
-contents:
+The dashboard itself is a single static file, `index.html` (HTML + CSS
++ vanilla JS, no build step — see `intents/architecture.md`); it is
+deployed as-is. Everything else is test tooling (devDependencies only):
 
+- `index.html` — the entire dashboard: one file, one inline
+  `<script>` block. Currently a minimal shell (title "llmvitals",
+  empty `<main>` and `<script>`); the dashboard logic lands in later
+  milestones.
+- `package.json` — scripts only: `test` (lint first, then
+  `node --test test/`), `lint` (ESLint on the *extracted* page
+  script), `mock-server` (standalone mock llama-server). No build
+  script; devDependencies only (jsdom, eslint); Node ≥ 18.
+- `test/` — tests for `index.html` via jsdom. `test/helpers/page.js`
+  loads the real `index.html`, installs a fetch stub (map of URL →
+  canned response/rejection) and a recording canvas 2D-context stub
+  before the page script runs, and captures page errors (never
+  swallows them). `test/helpers/mock-llama-server.js` serves canned,
+  contract-shaped `/health`, `/props`, `/metrics`, `/slots` responses
+  with per-endpoint overrides.
+- `eslint.config.js` — minimal flat config (browser env) for the
+  extracted page script, reusing the same extractor as the tests.
 - `AGENTS.md` — this file: the operating philosophy, conventions, and
   working agreement for anyone (human or agent) working in this repo.
 - `INTENTS.md` — lookup directory of the intent files.
@@ -90,15 +108,12 @@ contents:
   file; never duplicate this file's content there.
 - `LICENSE` — Apache-2.0.
 
-As the codebase takes shape, this section grows: entry points,
-architectural patterns, important data models, schemas, and code
-patterns.
+## Getting started (early repo)
 
-## Getting started (blank repo)
-
-This repository is still blank: there is no application code yet, so this
-file, `INTENTS.md`, and the seed intent in `intents/` are the only
-context. Until the repository has grown enough to develop on its own
-(code, tests, and intents covering the whole), revisit `repo-init.md` as
-part of each task. When that is no longer needed, remove this section and
-the reference.
+The repository is still in its earliest stages: `index.html` is a shell
+and the test harness (`test/`) is the main living code, so this file,
+`INTENTS.md`, and the intents in `intents/` are the primary context. As
+the dashboard grows, revisit `repo-init.md` as part of each task until
+the repository can develop on its own (code, tests, and intents
+covering the whole). When that is no longer needed, remove this section
+and the reference.
