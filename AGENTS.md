@@ -93,10 +93,14 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   `intents/metrics.md`): status badge driven by `/health` polling,
   identity line (model / build / total slots) from `/props` with a 60 s
   hot-swap refresh, wall clock, `?server=` / `?poll=` URL-param config,
-  and a server card grid (gen/prompt tok/s, busy slots + queued, totals
+  a server card grid (gen/prompt tok/s, busy slots + queued, totals
   + tokens/min, decode calls) fed by a tolerant Prometheus parser and
-  counter-reset-safe delta math over `/metrics` polling; slots, charts,
-  and log land in later milestones.
+  counter-reset-safe delta math over `/metrics` polling, and a slot
+  grid (one card per slot from `/slots`: GEN/IDLE state, live tok/s
+  from `n_decoded` deltas, progress + context bars, per-request params,
+  IDLE placeholders for slots missing from `/slots`; the aggregate gen
+  tok/s card is superseded by the sum of live per-slot rates, see
+  `intents/slots.md`); charts and log land in later milestones.
 - `package.json` — scripts only: `test` (lint first, then
   `node --test test/`), `lint` (ESLint on the *extracted* page
   script), `mock-server` (standalone mock llama-server). No build
@@ -104,7 +108,8 @@ deployed as-is. Everything else is test tooling (devDependencies only):
 - `test/` — tests for `index.html` via jsdom, one numbered file per
   milestone (`00-bootstrap.test.js` validates the harness and fixtures,
   `01-connectivity.test.js` the M1 connectivity behavior,
-  `02-metrics.test.js` the M2 parser and metric cards). Page-created
+  `02-metrics.test.js` the M2 parser and metric cards,
+  `03-slots.test.js` the M3 slot grid). Page-created
   timers are unref'd so open jsdom windows can never block process
   exit, and the page exposes a `window.llmvitals` API (state, config,
   tick functions, `stop()`) so tests drive ticks without real timers.

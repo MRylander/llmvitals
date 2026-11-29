@@ -27,10 +27,12 @@ catalog:
 | `llamacpp:prompt_tokens_total` | counter | total prompt tokens + tokens/min |
 | `llamacpp:n_decode_total` | counter | decode calls card |
 
-**Flagged supersession:** M2 reads the aggregate gen tok/s directly from
-the smoothed `predicted_tokens_seconds` gauge. M3 replaces
-the aggregate gen tok/s with the sum of live per-slot rates, keeping the
-gauge as fallback; M3 updates this intent then.
+**Supersession (M3, see `intents/slots.md`):** the aggregate gen tok/s
+is the **sum of the live per-slot rates while any slot is active**, and
+falls back to the smoothed `predicted_tokens_seconds` gauge **when no
+slot is active**. The gauge still feeds the card as that fallback (and
+is the only source until `/slots` reports an active slot); the per-slot
+rate math itself lives in `intents/slots.md`.
 
 ### Prometheus parser
 
@@ -61,9 +63,10 @@ gauge as fallback; M3 updates this intent then.
 
 ### Server metric cards
 
-Rendered in a "Server" card section: gen tok/s, prompt tok/s, **busy
-slots** with a queued sub-line, total generated tokens with a tok/min
-sub-line, total prompt tokens with a tok/min sub-line, and decode calls.
+Rendered in a "Server" card section: gen tok/s (M3-superseded — see
+above), prompt tok/s, **busy slots** with a queued sub-line, total
+generated tokens with a tok/min sub-line, total prompt tokens with a
+tok/min sub-line, and decode calls.
 
 - **Labeling rule:** `requests_processing` counts
   busy *slots*, not requests — the card must be labeled "busy slots",
@@ -93,7 +96,7 @@ sub-line, total prompt tokens with a tok/min sub-line, and decode calls.
 
 ## Non-goals
 
-- No per-slot metrics, charts, request log, or hardware data — later
-  milestones (M3–M6).
+- No per-slot metrics (M3, `intents/slots.md`), no charts,
+  request log, or hardware data — later milestones (M4–M6).
 - No history/peak tracking yet (M4 adds rolling history).
 - No in-page settings; config comes from `intents/config.md`.

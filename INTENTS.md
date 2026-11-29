@@ -18,8 +18,14 @@ intent: the file, and what it covers. Keep this index in sync with
 - [`intents/metrics.md`](intents/metrics.md) — the M2 metric model: which
   llama.cpp `/metrics` gauges/counters are consumed, the tolerant
   Prometheus parser rules, counter-reset-safe rate math, the server
-  metric cards (incl. the "busy slots" labeling rule), and error
-  behavior.
+  metric cards (incl. the "busy slots" labeling rule), the aggregate
+  gen tok/s supersession (sum of live per-slot rates, gauge fallback),
+  and error behavior.
+- [`intents/slots.md`](intents/slots.md) — the M3 slot grid: per-slot
+  GEN/IDLE state machine, live per-slot tok/s from `n_decoded` deltas,
+  progress % and context usage %, per-request sampling params, the
+  idle-shape guard, slot count from `/props.total_slots` (with IDLE
+  placeholders), and error behavior.
 - [`intents/config.md`](intents/config.md) — URL-parameter configuration:
   `server` (default `http://localhost:8080`) and `poll` (default 1000 ms),
   with validation rules and fallbacks to defaults.

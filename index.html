@@ -90,6 +90,15 @@
       margin-top: 0.1rem;
       font-variant-numeric: tabular-nums;
     }
+    .slot-card .card-value { font-size: 1rem; }
+    .bar {
+      height: 6px;
+      border-radius: 3px;
+      background: var(--border);
+      margin-top: 0.35rem;
+      overflow: hidden;
+    }
+    .bar-fill { height: 100%; background: var(--online); width: 0; }
   </style>
 </head>
 <body>
@@ -136,7 +145,11 @@
         </div>
       </div>
     </section>
-    <!-- later milestones (slots, charts, log) land below here -->
+    <section class="slots" aria-label="slots">
+      <h2>Slots</h2>
+      <div class="cards" id="slot-grid"></div>
+    </section>
+    <!-- later milestones (charts, log) land below here -->
   </main>
   <script>
     // llmvitals page script — M1 skeleton + connectivity
@@ -191,6 +204,10 @@
         identity: null, // { modelName, buildInfo, totalSlots } once known
         metrics: { lastTime: null, prevPredicted: null, prevPrompt: null },
         metricsDerived: null, // last computed card values (intents/metrics.md)
+        gaugeGenTps: null, // last predicted_tokens_seconds gauge value
+        // per-slot map keyed by slot id (intents/slots.md; 04/05 build on it):
+        // {prevDecoded, prevTime, tps, active, startTime, progressPct, ctxPct, params}
+        slots: {},
       };
 
       var els = {
@@ -208,6 +225,7 @@
         totalPrompt: document.getElementById('total-prompt'),
         promptRate: document.getElementById('prompt-rate'),
         decodeCalls: document.getElementById('decode-calls'),
+        slotGrid: document.getElementById('slot-grid'),
       };
 
       function renderStatus() {
@@ -277,8 +295,187 @@
         return typeof v === 'number' && Number.isFinite(v) ? v : null;
       }
 
+      // ---- slots: derivations (intents/slots.md) -----------------------
+
+      // Live per-slot tok/s between two active samples of one slot.
+      // null: unknown (missing sample or no elapsed time). Negative
+      // deltas (task restarted between polls) clamp to 0.
+      function slotTpsRate(prevDecoded, nDecoded, dtSec) {
+        if (typeof prevDecoded !== 'number' || typeof nDecoded !== 'number') return null;
+        if (!(dtSec > 0)) return null;
+        var delta = nDecoded - prevDecoded;
+        if (delta < 0) delta = 0;
+        return delta / dtSec;
+      }
+
+      // Progress % = n_decoded / (n_decoded + n_remain) × 100; a zero
+      // denominator is unknown (null), never a division error.
+      function slotProgressPct(nDecoded, nRemain) {
+        if (typeof nDecoded !== 'number' || !Number.isFinite(nDecoded)) return null;
+        var remain = (typeof nRemain === 'number' && Number.isFinite(nRemain)) ? nRemain : 0;
+        var denom = nDecoded + remain;
+        if (!(denom > 0)) return null;
+        return (nDecoded / denom) * 100;
+      }
+
+      // Context usage % = (n_decoded + n_prompt_tokens) / n_ctx × 100;
+      // n_ctx missing or ≤ 0 is unknown (null).
+      function slotContextPct(nDecoded, nPromptTokens, nCtx) {
+        if (typeof nDecoded !== 'number' || !Number.isFinite(nDecoded)) return null;
+        if (typeof nCtx !== 'number' || !(nCtx > 0)) return null;
+        var prompt = (typeof nPromptTokens === 'number' && Number.isFinite(nPromptTokens)) ? nPromptTokens : 0;
+        return ((nDecoded + prompt) / nCtx) * 100;
+      }
+
+      // Aggregate gen tok/s (intents/slots.md, supersedes the M2 gauge):
+      // sum of the active slots' live rates while any slot is active
+      // (a slot without a rate yet contributes 0), the gauge otherwise.
+      function aggregateGenTps(activeRates, gaugeValue) {
+        if (!Array.isArray(activeRates) || activeRates.length === 0) return gaugeValue;
+        var sum = 0;
+        for (var i = 0; i < activeRates.length; i++) {
+          var r = activeRates[i];
+          if (typeof r === 'number' && Number.isFinite(r) && r > 0) sum += r;
+        }
+        return sum;
+      }
+
+      // Live rates of the currently active slots, in slot order.
+      function activeSlotRates() {
+        var out = [];
+        for (var id in state.slots) {
+          var s = state.slots[id];
+          if (s.active) {
+            out.push(typeof s.tps === 'number' && Number.isFinite(s.tps) ? s.tps : 0);
+          }
+        }
+        return out;
+      }
+
+      // The "gen tok/s" card: always recomputed from the current state
+      // (active slots + last gauge), so the metrics tick and the slots
+      // tick can run in either order without regressing the value.
+      function renderGenTps() {
+        var value = aggregateGenTps(activeSlotRates(), state.gaugeGenTps);
+        els.genTps.textContent = formatValue(value);
+        if (state.metricsDerived) state.metricsDerived.genTps = value;
+      }
+
+      // Per-request sampling params to show while a slot is active;
+      // fields absent from the sample are omitted, never rendered as 0.
+      var PARAM_KEYS = ['temperature', 'top_k', 'top_p', 'min_p', 'n_predict', 'seed'];
+
+      function slotParamsText(params) {
+        if (!params || typeof params !== 'object') return '';
+        var parts = [];
+        for (var i = 0; i < PARAM_KEYS.length; i++) {
+          var k = PARAM_KEYS[i];
+          var v = params[k];
+          if (typeof v === 'number' && Number.isFinite(v)) parts.push(k + ' ' + formatValue(v));
+        }
+        return parts.join('  ·  ');
+      }
+
+      // ---- slots: rendering (intents/slots.md) ---------------------------
+
+      var slotCards = {}; // slot id -> card element
+
+      function setText(id, text) {
+        document.getElementById(id).textContent = text;
+      }
+
+      function slotCard(id) {
+        var el = slotCards[id];
+        if (el) return el;
+        el = document.createElement('div');
+        el.className = 'card slot-card';
+        el.id = 'slot-card-' + id;
+        var label = document.createElement('div');
+        label.className = 'card-label';
+        label.textContent = 'slot ' + id;
+        var stateEl = document.createElement('div');
+        stateEl.className = 'card-value';
+        stateEl.id = 'slot-state-' + id;
+        stateEl.textContent = 'IDLE';
+        var tpsEl = document.createElement('div');
+        tpsEl.className = 'card-sub';
+        tpsEl.id = 'slot-tps-' + id;
+        tpsEl.textContent = '—';
+        var bar = document.createElement('div');
+        bar.className = 'bar';
+        var fill = document.createElement('div');
+        fill.className = 'bar-fill';
+        fill.id = 'slot-progress-fill-' + id;
+        bar.appendChild(fill);
+        var progEl = document.createElement('div');
+        progEl.className = 'card-sub';
+        progEl.id = 'slot-progress-' + id;
+        progEl.textContent = 'progress —';
+        var ctxEl = document.createElement('div');
+        ctxEl.className = 'card-sub';
+        ctxEl.id = 'slot-ctx-' + id;
+        ctxEl.textContent = 'ctx —';
+        var paramsEl = document.createElement('div');
+        paramsEl.className = 'card-sub';
+        paramsEl.id = 'slot-params-' + id;
+        paramsEl.textContent = '';
+        el.appendChild(label);
+        el.appendChild(stateEl);
+        el.appendChild(tpsEl);
+        el.appendChild(bar);
+        el.appendChild(progEl);
+        el.appendChild(ctxEl);
+        el.appendChild(paramsEl);
+        els.slotGrid.appendChild(el);
+        slotCards[id] = el;
+        return el;
+      }
+
+      // One card per slot: ids 0..total_slots-1 from /props, plus any id
+      // observed in /slots (tolerance); slots missing from /slots render
+      // as IDLE placeholders. Stale cards (e.g. after total_slots
+      // shrunk on a hot-swap) are removed.
+      function renderSlotGrid() {
+        var ids = [];
+        var total = state.identity ? state.identity.totalSlots : null;
+        if (typeof total === 'number' && total > 0) {
+          for (var i = 0; i < total; i++) ids.push(i);
+        }
+        for (var key in state.slots) {
+          var id = Number(key);
+          if (ids.indexOf(id) === -1) ids.push(id);
+        }
+        ids.sort(function (a, b) { return a - b; });
+        for (var j = 0; j < ids.length; j++) {
+          renderSlot(ids[j]);
+          els.slotGrid.appendChild(slotCards[ids[j]]); // keep grid sorted
+        }
+        for (var cid in slotCards) {
+          if (ids.indexOf(Number(cid)) === -1) {
+            slotCards[cid].remove();
+            delete slotCards[cid];
+          }
+        }
+      }
+
+      function renderSlot(id) {
+        var s = state.slots[id];
+        slotCard(id);
+        var active = !!(s && s.active);
+        setText('slot-state-' + id, active ? 'GEN' : 'IDLE');
+        setText('slot-tps-' + id, active && typeof s.tps === 'number'
+          ? formatValue(s.tps) + ' tok/s' : '—');
+        var prog = active && typeof s.progressPct === 'number' ? s.progressPct : null;
+        document.getElementById('slot-progress-fill-' + id).style.width =
+          (prog === null ? 0 : Math.min(100, Math.max(0, prog))) + '%';
+        setText('slot-progress-' + id, prog === null ? 'progress —' : 'progress ' + formatValue(prog) + ' %');
+        var ctx = active && typeof s.ctxPct === 'number' ? s.ctxPct : null;
+        setText('slot-ctx-' + id, ctx === null ? 'ctx —' : 'ctx ' + formatValue(ctx) + ' %');
+        setText('slot-params-' + id, active ? (s.params || '') : '');
+      }
+
       function renderMetrics(d) {
-        els.genTps.textContent = formatValue(d.genTps);
+        renderGenTps(); // M3 supersession: sum of live slot rates, gauge fallback
         els.promptTps.textContent = formatValue(d.promptTps);
         els.busySlots.textContent = formatValue(d.busySlots);
         els.queued.textContent = d.queued === null
@@ -324,6 +521,7 @@
       // apart; the interval callback invokes it without one.
       async function tickMetrics(now) {
         var t = (typeof now === 'number' && Number.isFinite(now)) ? now : Date.now();
+
         var values;
         try {
           var res = await fetch(config.server + '/metrics');
@@ -351,7 +549,64 @@
         };
         state.metrics = { lastTime: t, prevPredicted: predictedTotal, prevPrompt: promptTotal };
         state.metricsDerived = derived;
+        state.gaugeGenTps = derived.genTps; // gauge feeds the gen card as fallback
         renderMetrics(derived);
+      }
+
+      // tickSlots(now) accepts an injectable timestamp (ms since epoch),
+      // like tickMetrics. A failed fetch keeps the last-rendered cards
+      // and never throws (intents/slots.md).
+      async function tickSlots(now) {
+        var t = (typeof now === 'number' && Number.isFinite(now)) ? now : Date.now();
+        var slots;
+        try {
+          var res = await fetch(config.server + '/slots');
+          if (!res.ok) return; // keep last-known cards
+          slots = await res.json();
+        } catch {
+          return; // offline: keep last-known cards, never throw
+        }
+        if (!Array.isArray(slots)) return;
+        for (var i = 0; i < slots.length; i++) {
+          var raw = slots[i];
+          if (!raw || typeof raw !== 'object' || typeof raw.id !== 'number') continue;
+          var id = raw.id;
+          var prev = state.slots[id] || {
+            prevDecoded: null, prevTime: null, tps: null, active: false,
+            startTime: null, progressPct: null, ctxPct: null, params: '',
+          };
+          // Idle slots carry only id/is_processing/speculative/n_ctx —
+          // next_token exists only while a task runs.
+          var active = raw.is_processing === true;
+          var nt = (raw.next_token && Array.isArray(raw.next_token) && raw.next_token.length > 0)
+            ? raw.next_token[0] : null;
+          var nDecoded = nt ? numOrNull(nt.n_decoded) : null;
+          var tps = null;
+          if (active) {
+            if (prev.active && prev.prevTime !== null && t > prev.prevTime) {
+              tps = slotTpsRate(prev.prevDecoded, nDecoded, (t - prev.prevTime) / 1000);
+            }
+            prev.startTime = prev.active ? (prev.startTime !== null ? prev.startTime : t) : t;
+          }
+          prev.active = active;
+          prev.tps = tps; // null on the first active sample -> renders —
+          prev.progressPct = active && nDecoded !== null
+            ? slotProgressPct(nDecoded, nt ? nt.n_remain : null) : null;
+          prev.ctxPct = active && nDecoded !== null
+            ? slotContextPct(nDecoded, raw.n_prompt_tokens, raw.n_ctx) : null;
+          prev.params = active ? slotParamsText(raw.params) : '';
+          if (active && nDecoded !== null) {
+            prev.prevDecoded = nDecoded;
+            prev.prevTime = t;
+          } else {
+            // idle (or unusable sample): reset so the next task is fresh
+            prev.prevDecoded = null;
+            prev.prevTime = null;
+          }
+          state.slots[id] = prev;
+        }
+        renderSlotGrid();
+        renderGenTps(); // M3 supersession of the aggregate gen tok/s
       }
 
       function updateClock() {
@@ -364,11 +619,13 @@
       var timers = {
         healthMs: config.pollMs,
         metricsMs: config.pollMs,
+        slotsMs: config.pollMs,
         propsMs: config.propsRefreshMs,
         clockMs: 1000,
         registered: [],
         fireProps: null,
         fireMetrics: null,
+        fireSlots: null,
       };
 
       var ids = {};
@@ -381,6 +638,8 @@
       // tick uses the wall clock, not the cadence, as its timestamp.
       timers.fireMetrics = function () { tickMetrics(); };
       makeTimer('metrics', timers.fireMetrics, config.pollMs);
+      timers.fireSlots = function () { tickSlots(); };
+      makeTimer('slots', timers.fireSlots, config.pollMs);
       timers.fireProps = tickProps; // the exact callback the interval runs
       makeTimer('props', timers.fireProps, config.propsRefreshMs);
       makeTimer('clock', updateClock, timers.clockMs);
@@ -395,6 +654,7 @@
       renderIdentity();
       tickHealth();
       tickMetrics();
+      tickSlots();
       tickProps();
 
       // Testable surface for the jsdom harness (see intents/connectivity.md
@@ -405,10 +665,15 @@
         config: config,
         tickHealth: tickHealth,
         tickMetrics: tickMetrics,
+        tickSlots: tickSlots,
         tickProps: tickProps,
         updateClock: updateClock,
         parsePrometheus: parsePrometheus, // pure, for unit tests
         counterRate: counterRate, // pure, for unit tests
+        slotTpsRate: slotTpsRate, // pure, for unit tests (intents/slots.md)
+        slotProgressPct: slotProgressPct, // pure, for unit tests
+        slotContextPct: slotContextPct, // pure, for unit tests
+        aggregateGenTps: aggregateGenTps, // pure, for unit tests
         timers: timers,
         stop: stop,
       };
