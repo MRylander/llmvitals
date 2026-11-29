@@ -89,17 +89,22 @@ deployed as-is. Everything else is test tooling (devDependencies only):
 
 - `index.html` — the entire dashboard: one file, one inline
   `<script>` block. Currently the M1 skeleton (see
-  `intents/connectivity.md`): status badge driven by `/health` polling,
+  `intents/connectivity.md`) plus the M2 server metric section (see
+  `intents/metrics.md`): status badge driven by `/health` polling,
   identity line (model / build / total slots) from `/props` with a 60 s
-  hot-swap refresh, wall clock, and `?server=` / `?poll=` URL-param
-  config; metrics, slots, charts, and log land in later milestones.
+  hot-swap refresh, wall clock, `?server=` / `?poll=` URL-param config,
+  and a server card grid (gen/prompt tok/s, busy slots + queued, totals
+  + tokens/min, decode calls) fed by a tolerant Prometheus parser and
+  counter-reset-safe delta math over `/metrics` polling; slots, charts,
+  and log land in later milestones.
 - `package.json` — scripts only: `test` (lint first, then
   `node --test test/`), `lint` (ESLint on the *extracted* page
   script), `mock-server` (standalone mock llama-server). No build
   script; devDependencies only (jsdom, eslint); Node ≥ 18.
 - `test/` — tests for `index.html` via jsdom, one numbered file per
   milestone (`00-bootstrap.test.js` validates the harness and fixtures,
-  `01-connectivity.test.js` the M1 connectivity behavior). Page-created
+  `01-connectivity.test.js` the M1 connectivity behavior,
+  `02-metrics.test.js` the M2 parser and metric cards). Page-created
   timers are unref'd so open jsdom windows can never block process
   exit, and the page exposes a `window.llmvitals` API (state, config,
   tick functions, `stop()`) so tests drive ticks without real timers.

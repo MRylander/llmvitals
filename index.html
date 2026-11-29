@@ -53,6 +53,43 @@
       font-size: 0.9rem;
     }
     #model-name { color: var(--fg); font-weight: 600; }
+    .metrics { margin-top: 1rem; }
+    .metrics h2 {
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 0 0 0.5rem;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 0.5rem;
+    }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.5rem 0.75rem;
+    }
+    .card-label {
+      color: var(--muted);
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .card-value {
+      font-size: 1.4rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      margin-top: 0.15rem;
+    }
+    .card-sub {
+      color: var(--muted);
+      font-size: 0.8rem;
+      margin-top: 0.1rem;
+      font-variant-numeric: tabular-nums;
+    }
   </style>
 </head>
 <body>
@@ -67,7 +104,39 @@
       <span id="build-info"></span>
       <span id="total-slots"></span>
     </section>
-    <!-- later milestones (metrics, slots, charts, log) land below here -->
+    <section class="metrics" aria-label="server metrics">
+      <h2>Server</h2>
+      <div class="cards">
+        <div class="card">
+          <div class="card-label">gen tok/s</div>
+          <div class="card-value" id="gen-tps">—</div>
+        </div>
+        <div class="card">
+          <div class="card-label">prompt tok/s</div>
+          <div class="card-value" id="prompt-tps">—</div>
+        </div>
+        <div class="card">
+          <div class="card-label" id="busy-slots-label">busy slots</div>
+          <div class="card-value" id="busy-slots">—</div>
+          <div class="card-sub" id="queued">—</div>
+        </div>
+        <div class="card">
+          <div class="card-label">total generated</div>
+          <div class="card-value" id="total-gen">—</div>
+          <div class="card-sub" id="gen-rate">—</div>
+        </div>
+        <div class="card">
+          <div class="card-label">total prompt</div>
+          <div class="card-value" id="total-prompt">—</div>
+          <div class="card-sub" id="prompt-rate">—</div>
+        </div>
+        <div class="card">
+          <div class="card-label">decode calls</div>
+          <div class="card-value" id="decode-calls">—</div>
+        </div>
+      </div>
+    </section>
+    <!-- later milestones (slots, charts, log) land below here -->
   </main>
   <script>
     // llmvitals page script — M1 skeleton + connectivity
@@ -120,6 +189,8 @@
       var state = {
         online: null, // true | false | null (unknown until first check)
         identity: null, // { modelName, buildInfo, totalSlots } once known
+        metrics: { lastTime: null, prevPredicted: null, prevPrompt: null },
+        metricsDerived: null, // last computed card values (intents/metrics.md)
       };
 
       var els = {
@@ -128,6 +199,15 @@
         build: document.getElementById('build-info'),
         slots: document.getElementById('total-slots'),
         clock: document.getElementById('clock'),
+        genTps: document.getElementById('gen-tps'),
+        promptTps: document.getElementById('prompt-tps'),
+        busySlots: document.getElementById('busy-slots'),
+        queued: document.getElementById('queued'),
+        totalGen: document.getElementById('total-gen'),
+        genRate: document.getElementById('gen-rate'),
+        totalPrompt: document.getElementById('total-prompt'),
+        promptRate: document.getElementById('prompt-rate'),
+        decodeCalls: document.getElementById('decode-calls'),
       };
 
       function renderStatus() {
@@ -148,6 +228,68 @@
         els.slots.textContent = id && id.totalSlots !== null && id.totalSlots !== undefined
           ? 'slots: ' + id.totalSlots
           : '';
+      }
+
+      // ---- metrics: parser + rates (intents/metrics.md) ----------------
+
+      // Minimal, tolerant Prometheus text parser: string in ->
+      // metric-name -> number map out. Pure (unit-testable without a
+      // DOM). Skips blank lines and # comments; accepts `name value`
+      // and `name{labels} value` (labels ignored, first value per name
+      // wins); malformed lines are skipped, never thrown on; unknown
+      // names are carried in the map but never hard-failed.
+      var PROM_LINE = /^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{[^}]*\})?\s+(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)$/;
+
+      function parsePrometheus(text) {
+        var out = {};
+        var lines = String(text).split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i].trim();
+          if (line === '' || line.charAt(0) === '#') continue;
+          var m = PROM_LINE.exec(line);
+          if (!m) continue; // malformed line: skip, never throw
+          var name = m[1];
+          var value = Number(m[2]);
+          if (Number.isFinite(value) && !(name in out)) out[name] = value;
+        }
+        return out;
+      }
+
+      // Per-second rate of a counter between two samples. Counters
+      // reset on server restart: negative deltas clamp to 0, so no
+      // rendered rate can ever be negative. Returns null when the
+      // delta is unknown (missing sample), 0 when no time has elapsed.
+      function counterRate(prev, curr, dtSec) {
+        if (typeof prev !== 'number' || typeof curr !== 'number') return null;
+        if (!(dtSec > 0)) return 0;
+        var delta = curr - prev;
+        if (delta < 0) delta = 0;
+        return delta / dtSec;
+      }
+
+      function formatValue(v) {
+        if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
+        if (Number.isInteger(v)) return String(v);
+        return String(Math.round(v * 10) / 10);
+      }
+
+      function numOrNull(v) {
+        return typeof v === 'number' && Number.isFinite(v) ? v : null;
+      }
+
+      function renderMetrics(d) {
+        els.genTps.textContent = formatValue(d.genTps);
+        els.promptTps.textContent = formatValue(d.promptTps);
+        els.busySlots.textContent = formatValue(d.busySlots);
+        els.queued.textContent = d.queued === null
+          ? '—' : 'queued: ' + formatValue(d.queued);
+        els.totalGen.textContent = formatValue(d.totalGen);
+        els.genRate.textContent = d.genTokensPerMin === null
+          ? '—' : formatValue(d.genTokensPerMin) + ' tok/min';
+        els.totalPrompt.textContent = formatValue(d.totalPrompt);
+        els.promptRate.textContent = d.promptTokensPerMin === null
+          ? '—' : formatValue(d.promptTokensPerMin) + ' tok/min';
+        els.decodeCalls.textContent = formatValue(d.decodeCalls);
       }
 
       // ---- ticks: plain functions, driven by intervals ------------------
@@ -177,6 +319,41 @@
         }
       }
 
+      // tickMetrics(now) accepts an injectable timestamp (ms since
+      // epoch) so the jsdom harness can place samples exactly N seconds
+      // apart; the interval callback invokes it without one.
+      async function tickMetrics(now) {
+        var t = (typeof now === 'number' && Number.isFinite(now)) ? now : Date.now();
+        var values;
+        try {
+          var res = await fetch(config.server + '/metrics');
+          if (!res.ok) return; // keep last-known values
+          values = parsePrometheus(await res.text());
+        } catch {
+          return; // offline: keep last-known values, never throw
+        }
+        var predictedTotal = numOrNull(values['llamacpp:tokens_predicted_total']);
+        var promptTotal = numOrNull(values['llamacpp:prompt_tokens_total']);
+        var dtSec = state.metrics.lastTime === null ? 0
+          : Math.max(0, (t - state.metrics.lastTime) / 1000);
+        var genRate = counterRate(state.metrics.prevPredicted, predictedTotal, dtSec);
+        var promptRate = counterRate(state.metrics.prevPrompt, promptTotal, dtSec);
+        var derived = {
+          genTps: numOrNull(values['llamacpp:predicted_tokens_seconds']),
+          promptTps: numOrNull(values['llamacpp:prompt_tokens_seconds']),
+          busySlots: numOrNull(values['llamacpp:requests_processing']),
+          queued: numOrNull(values['llamacpp:requests_deferred']),
+          totalGen: predictedTotal,
+          totalPrompt: promptTotal,
+          decodeCalls: numOrNull(values['llamacpp:n_decode_total']),
+          genTokensPerMin: genRate === null ? null : genRate * 60,
+          promptTokensPerMin: promptRate === null ? null : promptRate * 60,
+        };
+        state.metrics = { lastTime: t, prevPredicted: predictedTotal, prevPrompt: promptTotal };
+        state.metricsDerived = derived;
+        renderMetrics(derived);
+      }
+
       function updateClock() {
         var now = new Date();
         els.clock.textContent = now.toLocaleTimeString();
@@ -186,10 +363,12 @@
       // ---- timers (injectable cadence, per intents/architecture.md) -----
       var timers = {
         healthMs: config.pollMs,
+        metricsMs: config.pollMs,
         propsMs: config.propsRefreshMs,
         clockMs: 1000,
         registered: [],
         fireProps: null,
+        fireMetrics: null,
       };
 
       var ids = {};
@@ -198,6 +377,10 @@
         timers.registered.push({ name: name, ms: ms });
       }
       makeTimer('health', tickHealth, config.pollMs);
+      // The interval callback drops the interval's ms argument so the
+      // tick uses the wall clock, not the cadence, as its timestamp.
+      timers.fireMetrics = function () { tickMetrics(); };
+      makeTimer('metrics', timers.fireMetrics, config.pollMs);
       timers.fireProps = tickProps; // the exact callback the interval runs
       makeTimer('props', timers.fireProps, config.propsRefreshMs);
       makeTimer('clock', updateClock, timers.clockMs);
@@ -211,6 +394,7 @@
       renderStatus();
       renderIdentity();
       tickHealth();
+      tickMetrics();
       tickProps();
 
       // Testable surface for the jsdom harness (see intents/connectivity.md
@@ -220,8 +404,11 @@
         state: state,
         config: config,
         tickHealth: tickHealth,
+        tickMetrics: tickMetrics,
         tickProps: tickProps,
         updateClock: updateClock,
+        parsePrometheus: parsePrometheus, // pure, for unit tests
+        counterRate: counterRate, // pure, for unit tests
         timers: timers,
         stop: stop,
       };
