@@ -74,6 +74,13 @@ When planning and implementing, consider edge cases and boundary
 conditions, input validation, error handling, and security concerns;
 tests should cover these where feasible.
 
+## Command hygiene
+
+Run every command with a reasonable timeout — 60–120 s for quick checks,
+300–600 s for `npm install` / `npm test`, and an explicitly configured
+duration for long waits (e.g. `bb thread wait`). A hung command is killed
+and investigated; never block indefinitely.
+
 ## Repository structure
 
 The dashboard itself is a single static file, `index.html` (HTML + CSS
