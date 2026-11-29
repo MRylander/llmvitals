@@ -99,9 +99,14 @@ function createPage(options = {}) {
       path.resolve(options.htmlPath ?? DEFAULT_INDEX),
       'utf8'
     );
+  // runScripts: 'outside-only' makes window.eval run in the jsdom window
+  // context (document, window, and the stubs installed above are visible
+  // to page code; Node globals are not). Scripts do not auto-run; the
+  // loop below still evaluates them manually, after the stubs exist.
   const dom = new JSDOM(html, {
     url: options.url ?? 'http://localhost/',
     pretendToBeVisual: true,
+    runScripts: 'outside-only',
   });
   const window = dom.window;
   const page = {
@@ -122,6 +127,24 @@ function createPage(options = {}) {
     }
     return this.__llmvitals_ctx;
   };
+
+  // --- non-retaining timers ---------------------------------------------
+  // jsdom window timers keep the node process alive even after the tests
+  // finish (the harness never closes windows itself). Replace them with
+  // unref'd node timers so page-created intervals can fire while a test is
+  // running but can never block process exit.
+  for (const [fn, nodeFn] of [
+    ['setTimeout', setTimeout],
+    ['setInterval', setInterval],
+    ['clearTimeout', clearTimeout],
+    ['clearInterval', clearInterval],
+  ]) {
+    window[fn] = (...args) => {
+      const handle = nodeFn(...args);
+      if (handle && typeof handle.unref === 'function') handle.unref();
+      return handle;
+    };
+  }
 
   // --- fetch stub: map of URL -> handler(url) -> Response|Promise -------
   page.fetchStub = {

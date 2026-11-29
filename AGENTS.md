@@ -81,18 +81,26 @@ The dashboard itself is a single static file, `index.html` (HTML + CSS
 deployed as-is. Everything else is test tooling (devDependencies only):
 
 - `index.html` — the entire dashboard: one file, one inline
-  `<script>` block. Currently a minimal shell (title "llmvitals",
-  empty `<main>` and `<script>`); the dashboard logic lands in later
-  milestones.
+  `<script>` block. Currently the M1 skeleton (see
+  `intents/connectivity.md`): status badge driven by `/health` polling,
+  identity line (model / build / total slots) from `/props` with a 60 s
+  hot-swap refresh, wall clock, and `?server=` / `?poll=` URL-param
+  config; metrics, slots, charts, and log land in later milestones.
 - `package.json` — scripts only: `test` (lint first, then
   `node --test test/`), `lint` (ESLint on the *extracted* page
   script), `mock-server` (standalone mock llama-server). No build
   script; devDependencies only (jsdom, eslint); Node ≥ 18.
-- `test/` — tests for `index.html` via jsdom. `test/helpers/page.js`
-  loads the real `index.html`, installs a fetch stub (map of URL →
-  canned response/rejection) and a recording canvas 2D-context stub
-  before the page script runs, and captures page errors (never
-  swallows them). `test/helpers/mock-llama-server.js` serves canned,
+- `test/` — tests for `index.html` via jsdom, one numbered file per
+  milestone (`00-bootstrap.test.js` validates the harness and fixtures,
+  `01-connectivity.test.js` the M1 connectivity behavior). Page-created
+  timers are unref'd so open jsdom windows can never block process
+  exit, and the page exposes a `window.llmvitals` API (state, config,
+  tick functions, `stop()`) so tests drive ticks without real timers.
+  `test/helpers/page.js` loads the real `index.html`, installs a fetch
+  stub (map of URL → canned response/rejection) and a recording canvas
+  2D-context stub before the page script runs, and captures page
+  errors (never swallows them). `test/helpers/mock-llama-server.js`
+  serves canned,
   contract-shaped `/health`, `/props`, `/metrics`, `/slots` responses
   with per-endpoint overrides.
 - `eslint.config.js` — minimal flat config (browser env) for the

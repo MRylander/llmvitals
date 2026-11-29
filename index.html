@@ -5,15 +5,227 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>llmvitals</title>
   <style>
-    /* dashboard styles land here */
+    :root {
+      --bg: #0d1117;
+      --fg: #e6edf3;
+      --muted: #8b949e;
+      --online: #3fb950;
+      --offline: #f85149;
+      --border: #21262d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    #app { max-width: 1080px; margin: 0 auto; padding: 1rem; }
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .topbar h1 { font-size: 1.25rem; margin: 0; }
+    .badge {
+      display: inline-block;
+      padding: 0.1rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.online { color: var(--online); border-color: var(--online); }
+    .badge.offline { color: var(--offline); border-color: var(--offline); }
+    #clock {
+      margin-left: auto;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .identity {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      align-items: baseline;
+      margin-top: 0.5rem;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    #model-name { color: var(--fg); font-weight: 600; }
   </style>
 </head>
 <body>
   <main id="app">
-    <!-- dashboard UI lands here -->
+    <header class="topbar">
+      <h1>llmvitals</h1>
+      <span id="status-badge" class="badge">unknown</span>
+      <time id="clock" datetime=""></time>
+    </header>
+    <section class="identity" aria-label="server identity">
+      <span id="model-name">—</span>
+      <span id="build-info"></span>
+      <span id="total-slots"></span>
+    </section>
+    <!-- later milestones (metrics, slots, charts, log) land below here -->
   </main>
   <script>
-  // llmvitals page script (the dashboard logic lives here)
+    // llmvitals page script — M1 skeleton + connectivity
+    // (intents/connectivity.md, intents/config.md).
+    (function () {
+      'use strict';
+
+      // ---- config (intents/config.md) ----------------------------------
+      var DEFAULTS = {
+        server: 'http://localhost:8080',
+        pollMs: 1000,
+        propsRefreshMs: 60000,
+      };
+
+      function normalizeServer(raw) {
+        var u;
+        try {
+          u = new URL(raw); // must be an absolute URL
+        } catch {
+          return null;
+        }
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+        var path = u.pathname === '/' ? '' : u.pathname;
+        return u.origin + path;
+      }
+
+      function readConfig(win) {
+        var params = new URLSearchParams(win.location.search);
+        var config = {
+          server: DEFAULTS.server,
+          pollMs: DEFAULTS.pollMs,
+          propsRefreshMs: DEFAULTS.propsRefreshMs,
+        };
+        var server = params.get('server');
+        if (server !== null) {
+          var normalized = normalizeServer(server);
+          if (normalized !== null) config.server = normalized;
+        }
+        var poll = params.get('poll');
+        if (poll !== null) {
+          var n = Number(poll);
+          if (Number.isFinite(n) && n > 0) config.pollMs = n;
+        }
+        return config;
+      }
+
+      var config = readConfig(window);
+
+      // ---- state + rendering (intents/connectivity.md) ------------------
+      var state = {
+        online: null, // true | false | null (unknown until first check)
+        identity: null, // { modelName, buildInfo, totalSlots } once known
+      };
+
+      var els = {
+        badge: document.getElementById('status-badge'),
+        model: document.getElementById('model-name'),
+        build: document.getElementById('build-info'),
+        slots: document.getElementById('total-slots'),
+        clock: document.getElementById('clock'),
+      };
+
+      function renderStatus() {
+        var label = state.online === true ? 'online'
+          : state.online === false ? 'offline'
+            : 'unknown';
+        els.badge.className = 'badge ' + label;
+        els.badge.textContent = label;
+      }
+
+      function renderIdentity() {
+        var id = state.identity;
+        els.model.textContent = id ? id.modelName || '—' : '—';
+        els.build.textContent = id && id.buildInfo
+          ? 'llama.cpp ' + (id.buildInfo.version || 'unknown')
+            + (id.buildInfo.backend ? ' (' + id.buildInfo.backend + ')' : '')
+          : '';
+        els.slots.textContent = id && id.totalSlots !== null && id.totalSlots !== undefined
+          ? 'slots: ' + id.totalSlots
+          : '';
+      }
+
+      // ---- ticks: plain functions, driven by intervals ------------------
+      async function tickHealth() {
+        try {
+          var res = await fetch(config.server + '/health');
+          state.online = res.ok;
+        } catch {
+          state.online = false; // unreachable -> offline, never throw
+        }
+        renderStatus();
+      }
+
+      async function tickProps() {
+        try {
+          var res = await fetch(config.server + '/props');
+          if (!res.ok) return; // keep last-known identity
+          var props = await res.json();
+          state.identity = {
+            modelName: typeof props.model_alias === 'string' ? props.model_alias : '',
+            buildInfo: props.build_info || null,
+            totalSlots: typeof props.total_slots === 'number' ? props.total_slots : null,
+          };
+          renderIdentity();
+        } catch {
+          // offline: keep last-known identity, no crash
+        }
+      }
+
+      function updateClock() {
+        var now = new Date();
+        els.clock.textContent = now.toLocaleTimeString();
+        els.clock.setAttribute('datetime', now.toISOString());
+      }
+
+      // ---- timers (injectable cadence, per intents/architecture.md) -----
+      var timers = {
+        healthMs: config.pollMs,
+        propsMs: config.propsRefreshMs,
+        clockMs: 1000,
+        registered: [],
+        fireProps: null,
+      };
+
+      var ids = {};
+      function makeTimer(name, fn, ms) {
+        ids[name] = setInterval(fn, ms);
+        timers.registered.push({ name: name, ms: ms });
+      }
+      makeTimer('health', tickHealth, config.pollMs);
+      timers.fireProps = tickProps; // the exact callback the interval runs
+      makeTimer('props', timers.fireProps, config.propsRefreshMs);
+      makeTimer('clock', updateClock, timers.clockMs);
+
+      function stop() {
+        for (var name in ids) clearInterval(ids[name]);
+      }
+
+      // ---- start ---------------------------------------------------------
+      updateClock();
+      renderStatus();
+      renderIdentity();
+      tickHealth();
+      tickProps();
+
+      // Testable surface for the jsdom harness (see intents/connectivity.md
+      // "Testability"): state, config, tick functions, timer registration,
+      // and a stop() so tests never wait on real timers.
+      window.llmvitals = {
+        state: state,
+        config: config,
+        tickHealth: tickHealth,
+        tickProps: tickProps,
+        updateClock: updateClock,
+        timers: timers,
+        stop: stop,
+      };
+    })();
   </script>
 </body>
 </html>

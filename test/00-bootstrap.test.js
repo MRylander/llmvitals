@@ -71,8 +71,9 @@ test('harness fetch stub: page fetch calls are recorded and answered', async () 
   const page = createPage();
   page.fetchStub.set('/health', () => Promise.resolve({ status: 200, json: () => Promise.resolve({ status: 'ok' }) }));
   const result = await page.window.fetch('/health');
-  assert.equal(page.fetchStub.calls.length, 1);
-  assert.equal(page.fetchStub.calls[0], '/health');
+  const calls = page.fetchStub.calls.filter((u) => u === '/health');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0], '/health');
   assert.deepEqual(await result.json(), { status: 'ok' });
 });
 
