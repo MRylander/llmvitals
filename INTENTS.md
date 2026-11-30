@@ -38,6 +38,13 @@ intent: the file, and what it covers. Keep this index in sync with
   fields and the start/first-decoded/completion timing model (gen vs
   prompt phases, unobservable phases render `--`), last-20 retention,
   newest-first rendering.
+- [`intents/hardware.md`](intents/hardware.md) — the M6 hardware
+  section: GPU/CPU/RAM/disk cards + sparklines consuming the `/hw` JSON
+  contract (linked, not copied), the detection state machine (2 s fast
+  poll → 5 s steady poll, 3 failures back to not-detected, `localStorage`
+  persistence), null → `--` rendering, `gpus: []` hiding only the GPU
+  cards, and the "not detected" pill with a placeholder download pointer.
 - [`intents/config.md`](intents/config.md) — URL-parameter configuration:
-  `server` (default `http://localhost:8080`) and `poll` (default 1000 ms),
-  with validation rules and fallbacks to defaults.
+  `server` (default `http://localhost:8080`), `hw` (default
+  `http://localhost:8083`), and `poll` (default 1000 ms), with validation
+  rules and fallbacks to defaults.

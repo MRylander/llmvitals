@@ -77,11 +77,77 @@ const DEFAULT_PROPS = {
 // GET /health — lightweight online/offline probe.
 const DEFAULT_HEALTH = { status: 'ok' };
 
+// GET /hw — the local hardware monitor contract (consumed by
+// intents/hardware.md). Default: a single fully-populated GPU sample. `gpus` is always an array; an
+// unavailable value is null.
+const DEFAULT_HW = {
+  gpus: [{
+    name: 'RTX 5080',
+    util: 45, temp: 62,
+    power: 150.5, power_limit: 250.0,
+    fan: 35, clock_gpu: 1800, clock_mem: 9501,
+    vram_used: 12288, vram_total: 16384, vram_free: 4096,
+  }],
+  cpu: { percent: 25.3, freq_mhz: 3500, cores_physical: 8, cores_logical: 16 },
+  ram: { used_gb: 12.4, total_gb: 32.0, percent: 38.8 },
+  disk: { path: 'C:', used_gb: 120.0, total_gb: 500.0, percent: 24.0 },
+};
+
+// Multi-GPU sample: two GPUs with distinct values (intents/hardware.md
+// "GPU cards: one card per entry of gpus").
+const HW_MULTI_GPU = {
+  gpus: [
+    {
+      name: 'RTX 5080',
+      util: 45, temp: 62,
+      power: 150.5, power_limit: 250.0,
+      fan: 35, clock_gpu: 1800, clock_mem: 9501,
+      vram_used: 12288, vram_total: 16384, vram_free: 4096,
+    },
+    {
+      name: 'RTX 4090',
+      util: 80, temp: 71,
+      power: 320.0, power_limit: 450.0,
+      fan: 55, clock_gpu: 2520, clock_mem: 10000,
+      vram_used: 22000, vram_total: 24576, vram_free: 2576,
+    },
+  ],
+  cpu: { percent: 60.0, freq_mhz: 4200, cores_physical: 8, cores_logical: 16 },
+  ram: { used_gb: 20.0, total_gb: 32.0, percent: 62.5 },
+  disk: { path: 'C:', used_gb: 130.0, total_gb: 500.0, percent: 26.0 },
+};
+
+// Null-value sample: unavailable sensors are null (fan, clocks, power
+// limit, GPU name, CPU frequency) — the page renders `--` for each
+// (intents/hardware.md).
+const HW_NULL_VALUES = {
+  gpus: [{
+    name: null,
+    util: 10, temp: 48,
+    power: 60.0, power_limit: null,
+    fan: null, clock_gpu: null, clock_mem: null,
+    vram_used: 2048, vram_total: 8192, vram_free: 6144,
+  }],
+  cpu: { percent: 5.0, freq_mhz: null, cores_physical: 4, cores_logical: 8 },
+  ram: { used_gb: 4.0, total_gb: 16.0, percent: 25.0 },
+  disk: { path: '/', used_gb: 50.0, total_gb: 250.0, percent: 20.0 },
+};
+
+// `gpus: []` sample: no GPU detected — the page hides only the GPU
+// cards; CPU/RAM/disk still render.
+const HW_NO_GPUS = {
+  gpus: [],
+  cpu: { percent: 12.0, freq_mhz: 2400, cores_physical: 4, cores_logical: 8 },
+  ram: { used_gb: 6.0, total_gb: 16.0, percent: 37.5 },
+  disk: { path: '/', used_gb: 90.0, total_gb: 250.0, percent: 36.0 },
+};
+
 const defaultResponses = {
   health: DEFAULT_HEALTH,
   props: DEFAULT_PROPS,
   slots: DEFAULT_SLOTS,
   metrics: { ...DEFAULT_METRICS },
+  hw: DEFAULT_HW,
 };
 
 function serializeMetrics(metrics) {
@@ -95,8 +161,8 @@ function serializeMetrics(metrics) {
 
 /**
  * Build the endpoint table, applying per-endpoint overrides:
- * health/props/slots take a full replacement body; metrics takes a map
- * of metric name -> number merged over the defaults.
+ * health/props/slots/hw take a full replacement body; metrics takes a
+ * map of metric name -> number merged over the defaults.
  */
 function makeEndpoints(overrides = {}) {
   const metrics = { ...DEFAULT_METRICS, ...(overrides.metrics ?? {}) };
@@ -105,6 +171,7 @@ function makeEndpoints(overrides = {}) {
     '/props': { status: 200, contentType: 'application/json', body: JSON.stringify(overrides.props ?? DEFAULT_PROPS) },
     '/slots': { status: 200, contentType: 'application/json', body: JSON.stringify(overrides.slots ?? DEFAULT_SLOTS) },
     '/metrics': { status: 200, contentType: 'text/plain; version=0.0.4; charset=utf-8', body: serializeMetrics(metrics) },
+    '/hw': { status: 200, contentType: 'application/json', body: JSON.stringify(overrides.hw ?? DEFAULT_HW) },
   };
 }
 
@@ -148,6 +215,10 @@ module.exports = {
   DEFAULT_SLOTS,
   DEFAULT_PROPS,
   DEFAULT_HEALTH,
+  DEFAULT_HW,
+  HW_MULTI_GPU,
+  HW_NULL_VALUES,
+  HW_NO_GPUS,
   serializeMetrics,
 };
 

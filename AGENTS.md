@@ -92,25 +92,30 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   `intents/connectivity.md`) plus the M2 server metric section (see
   `intents/metrics.md`): status badge driven by `/health` polling,
   identity line (model / build / total slots) from `/props` with a 60 s
-  hot-swap refresh, wall clock, `?server=` / `?poll=` URL-param config,
+  hot-swap refresh, wall clock, `?server=` / `?poll=` / `?hw=`
+  URL-param config,
   a server card grid (gen/prompt tok/s, busy slots + queued, totals
   + tokens/min, decode calls) fed by a tolerant Prometheus parser and
-  counter-reset-safe delta math over `/metrics` polling, and a slot
+  counter-reset-safe delta math over `/metrics` polling, a slot
   grid (one card per slot from `/slots`: GEN/IDLE state, live tok/s
   from `n_decoded` deltas, progress + context bars, per-request params,
   IDLE placeholders for slots missing from `/slots`; the aggregate gen
   tok/s card is superseded by the sum of live per-slot rates, see
-  `intents/slots.md`), and the M4 history section (see
+  `intents/slots.md`), the M4 history section (see
   `intents/history.md`): capped rolling buffers (90 chart / 30
   sparkline) for aggregate gen tok/s and active-slot count, data-driven
   canvas line charts with gridlines, current/peak/avg labels, and
-  per-slot tok/s sparklines, and the M5 request log + composites (see
+  per-slot tok/s sparklines, the M5 request log + composites (see
   `intents/request-log.md` and `intents/metrics.md`): a completed-
   request table (time, slot, tokens, duration, avg gen speed, prompt
   speed) driven by active→idle slot transitions with last-20
   retention and newest-first rows, plus server cards for the KV-cache
   prompt hit rate and all-time average gen/prompt tok/s computed from
-  the cumulative counters.
+  the cumulative counters, and the M6 hardware section (see
+  `intents/hardware.md`): GPU/CPU/RAM/disk cards with sparklines fed by
+  a 2 s → 5 s `/hw` poll (null → `--`), an auto-hide detection state
+  machine with `localStorage` persistence, and an always-visible
+  "not detected" pill with a placeholder download pointer.
 - `package.json` — scripts only: `test` (lint first, then
   `node --test test/`), `lint` (ESLint on the *extracted* page
   script), `mock-server` (standalone mock llama-server). No build
@@ -121,7 +126,8 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   `02-metrics.test.js` the M2 parser and metric cards,
   `03-slots.test.js` the M3 slot grid,
   `04-history.test.js` the M4 history buffers and charts,
-  `05-request-log.test.js` the M5 request log and composites). Page-created
+  `05-request-log.test.js` the M5 request log and composites,
+  `06-hardware.test.js` the M6 hardware cards and detection). Page-created
   timers are unref'd so open jsdom windows can never block process
   exit, and the page exposes a `window.llmvitals` API (state, config,
   tick functions, `stop()`) so tests drive ticks without real timers.
@@ -131,7 +137,8 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   errors (never swallows them). `test/helpers/mock-llama-server.js`
   serves canned,
   contract-shaped `/health`, `/props`, `/metrics`, `/slots` responses
-  with per-endpoint overrides.
+  (plus an additive `/hw` hardware-monitor contract route, see
+  `intents/hardware.md`) with per-endpoint overrides.
 - `eslint.config.js` — minimal flat config (browser env) for the
   extracted page script, reusing the same extractor as the tests.
 - `AGENTS.md` — this file: the operating philosophy, conventions, and

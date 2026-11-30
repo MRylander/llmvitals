@@ -38,6 +38,15 @@
     }
     .badge.online { color: var(--online); border-color: var(--online); }
     .badge.offline { color: var(--offline); border-color: var(--offline); }
+    #hw-download {
+      padding: 0.1rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      border: 1px dashed var(--border);
+      color: var(--muted);
+      text-decoration: none;
+    }
+    #hw-download:hover { color: var(--fg); }
     #clock {
       margin-left: auto;
       color: var(--muted);
@@ -125,6 +134,8 @@
     <header class="topbar">
       <h1>llmvitals</h1>
       <span id="status-badge" class="badge">unknown</span>
+      <span id="hw-pill" class="badge offline">hardware: not detected</span>
+      <a id="hw-download" href="https://github.com/rylander/llmvitals/releases">download</a>
       <time id="clock" datetime=""></time>
     </header>
     <section class="identity" aria-label="server identity">
@@ -214,6 +225,41 @@
         <tbody id="request-log-body"></tbody>
       </table>
     </section>
+    <section class="hardware" id="hardware-section" hidden aria-label="hardware">
+      <h2>Hardware</h2>
+      <div class="cards" id="hw-gpu-grid"></div>
+      <div class="cards">
+        <div class="card">
+          <div class="card-label">cpu</div>
+          <div class="card-value" id="hw-cpu-percent">--</div>
+          <div class="card-sub" id="hw-cpu-freq">--</div>
+          <div class="card-sub" id="hw-cpu-cores">--</div>
+          <div class="sparkline">
+            <span class="card-label">util</span>
+            <canvas id="hw-cpu-spark" width="140" height="28"></canvas>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-label">ram</div>
+          <div class="card-value" id="hw-ram-percent">--</div>
+          <div class="card-sub" id="hw-ram-used">--</div>
+          <div class="sparkline">
+            <span class="card-label">util</span>
+            <canvas id="hw-ram-spark" width="140" height="28"></canvas>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-label">disk</div>
+          <div class="card-value" id="hw-disk-percent">--</div>
+          <div class="card-sub" id="hw-disk-used">--</div>
+          <div class="card-sub" id="hw-disk-path">--</div>
+          <div class="sparkline">
+            <span class="card-label">util</span>
+            <canvas id="hw-disk-spark" width="140" height="28"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
   <script>
     // llmvitals page script — M1 skeleton + connectivity
@@ -224,6 +270,7 @@
       // ---- config (intents/config.md) ----------------------------------
       var DEFAULTS = {
         server: 'http://localhost:8080',
+        hw: 'http://localhost:8083', // M6 hardware monitor (intents/config.md)
         pollMs: 1000,
         propsRefreshMs: 60000,
       };
@@ -244,6 +291,7 @@
         var params = new URLSearchParams(win.location.search);
         var config = {
           server: DEFAULTS.server,
+          hw: DEFAULTS.hw,
           pollMs: DEFAULTS.pollMs,
           propsRefreshMs: DEFAULTS.propsRefreshMs,
         };
@@ -256,6 +304,11 @@
         if (poll !== null) {
           var n = Number(poll);
           if (Number.isFinite(n) && n > 0) config.pollMs = n;
+        }
+        var hw = params.get('hw');
+        if (hw !== null) {
+          var hwNormalized = normalizeServer(hw); // same rules as server
+          if (hwNormalized !== null) config.hw = hwNormalized;
         }
         return config;
       }
@@ -279,6 +332,14 @@
         // (intents/request-log.md); rendered newest-first
         requestLog: [],
         logSeq: 0, // monotonic per-entry sequence for stable row ids
+        // hardware detection + last payload + sparkline buffers
+        // (M6, intents/hardware.md): spark.gpu is one util buffer per GPU
+        hardware: {
+          detected: false,
+          failures: 0,
+          data: null,
+          spark: { gpu: [], cpu: [], ram: [], disk: [] },
+        },
       };
 
       var els = {
@@ -302,6 +363,10 @@
         cacheHit: document.getElementById('cache-hit'),
         avgGenTps: document.getElementById('avg-gen-tps'),
         avgPromptTps: document.getElementById('avg-prompt-tps'),
+        hwSection: document.getElementById('hardware-section'),
+        hwPill: document.getElementById('hw-pill'),
+        hwDownload: document.getElementById('hw-download'),
+        hwGpuGrid: document.getElementById('hw-gpu-grid'),
       };
 
       function renderStatus() {
@@ -978,6 +1043,216 @@
         return n;
       }
 
+      // ---- hardware: /hw polling + cards (intents/hardware.md) ---------
+      // The /hw JSON contract is documented in intents/hardware.md; this
+      // page is a pure consumer. Cadence and
+      // failure limit are named constants: fast 2 s poll while not
+      // detected, steady 5 s poll while enabled, 3 consecutive failures
+      // back to not-detected. The persisted enabled flag only selects the
+      // initial cadence (the pure initialHwInterval).
+      var HW_FAST_MS = 2000;
+      var HW_STEADY_MS = 5000;
+      var HW_FAILURE_LIMIT = 3;
+      var HW_STORAGE_KEY = 'llmvitals.hw';
+
+      function initialHwInterval(storedFlag) {
+        return storedFlag === '1' ? HW_STEADY_MS : HW_FAST_MS;
+      }
+
+      // localStorage behind try/catch: a storage that throws (privacy
+      // mode, ...) degrades to non-persistent detection, never an error.
+      function storageGet(key) {
+        try { return window.localStorage.getItem(key); } catch { return null; }
+      }
+      function storageSet(key, value) {
+        try { window.localStorage.setItem(key, value); } catch { /* non-persistent */ }
+      }
+      function storageRemove(key) {
+        try { window.localStorage.removeItem(key); } catch { /* non-persistent */ }
+      }
+
+      // Hardware value formatting: a null/unavailable value renders `--`
+      // (never NaN); a pair renders `a / b` so a null half
+      // still reads, e.g. `-- / 250 W`.
+      function hwUnit(v, unit) {
+        return (typeof v === 'number' && Number.isFinite(v))
+          ? formatValue(v) + ' ' + unit : '--';
+      }
+      function hwPair(a, b, unit) {
+        var pair = (typeof a === 'number' && Number.isFinite(a) ? formatValue(a) : '--')
+          + ' / '
+          + (typeof b === 'number' && Number.isFinite(b) ? formatValue(b) : '--');
+        return unit ? pair + ' ' + unit : pair;
+      }
+
+      var hwGpuCards = {}; // gpu index -> card element
+
+      function hwGpuCard(i) {
+        var el = hwGpuCards[i];
+        if (el) return el;
+        el = document.createElement('div');
+        el.className = 'card hw-gpu-card';
+        el.id = 'hw-gpu-card-' + i;
+        var label = document.createElement('div');
+        label.className = 'card-label';
+        label.textContent = 'gpu ' + i;
+        var util = document.createElement('div');
+        util.className = 'card-value';
+        util.id = 'hw-gpu-' + i + '-util';
+        util.textContent = '--';
+        var bar = document.createElement('div');
+        bar.className = 'bar';
+        var fill = document.createElement('div');
+        fill.className = 'bar-fill';
+        fill.id = 'hw-gpu-' + i + '-util-fill';
+        bar.appendChild(fill);
+        var sub = function (id) {
+          var d = document.createElement('div');
+          d.className = 'card-sub';
+          d.id = id;
+          d.textContent = '--';
+          return d;
+        };
+        var spark = document.createElement('div');
+        spark.className = 'sparkline';
+        var sparkLabel = document.createElement('span');
+        sparkLabel.className = 'card-label';
+        sparkLabel.textContent = 'util';
+        var canvas = document.createElement('canvas');
+        canvas.id = 'hw-gpu-' + i + '-spark';
+        canvas.width = 140;
+        canvas.height = 28;
+        spark.appendChild(sparkLabel);
+        spark.appendChild(canvas);
+        el.appendChild(label);
+        el.appendChild(util);
+        el.appendChild(bar);
+        el.appendChild(sub('hw-gpu-' + i + '-temp'));
+        el.appendChild(sub('hw-gpu-' + i + '-power'));
+        el.appendChild(sub('hw-gpu-' + i + '-fan'));
+        el.appendChild(sub('hw-gpu-' + i + '-clock'));
+        el.appendChild(sub('hw-gpu-' + i + '-vram'));
+        el.appendChild(spark);
+        els.hwGpuGrid.appendChild(el);
+        hwGpuCards[i] = el;
+        return el;
+      }
+
+      function renderHwGpuCard(i, g) {
+        var c = hwGpuCard(i);
+        var name = (typeof g.name === 'string' && g.name !== '') ? g.name : i;
+        c.querySelector('.card-label').textContent = 'gpu ' + name;
+        setText('hw-gpu-' + i + '-util', hwUnit(g.util, '%'));
+        document.getElementById('hw-gpu-' + i + '-util-fill').style.width =
+          (typeof g.util === 'number' && Number.isFinite(g.util))
+            ? Math.min(100, Math.max(0, g.util)) + '%' : '0%';
+        setText('hw-gpu-' + i + '-temp', hwUnit(g.temp, '°C'));
+        setText('hw-gpu-' + i + '-power', hwPair(g.power, g.power_limit, 'W'));
+        setText('hw-gpu-' + i + '-fan', hwUnit(g.fan, '%'));
+        setText('hw-gpu-' + i + '-clock', hwPair(g.clock_gpu, g.clock_mem, 'MHz'));
+        setText('hw-gpu-' + i + '-vram', hwPair(g.vram_used, g.vram_total, 'MiB'));
+        var canvas = document.getElementById('hw-gpu-' + i + '-spark');
+        drawLineChart(canvas.getContext('2d'),
+          state.hardware.spark.gpu[i] || [], canvas.width, canvas.height, false);
+      }
+
+      // Draw one hardware sparkline (M4 chart contract, no grid).
+      function drawHwSpark(id, series) {
+        var canvas = document.getElementById(id);
+        drawLineChart(canvas.getContext('2d'), series, canvas.width, canvas.height, false);
+      }
+
+      // One sparkline sample per successful /hw poll: per-GPU util, CPU
+      // %, RAM %, disk %. Null values are not sampled; the per-GPU
+      // buffers are re-created when the GPU count changes.
+      function sampleHardwareSparklines(data) {
+        var spark = state.hardware.spark;
+        var gpus = data.gpus;
+        if (spark.gpu.length !== gpus.length) {
+          spark.gpu = [];
+          for (var i = 0; i < gpus.length; i++) spark.gpu.push([]);
+        }
+        for (var j = 0; j < gpus.length; j++) {
+          pushCapped(spark.gpu[j], numOrNull(gpus[j] && gpus[j].util), SPARKLINE_CAP);
+        }
+        pushCapped(spark.cpu, numOrNull(data.cpu && data.cpu.percent), SPARKLINE_CAP);
+        pushCapped(spark.ram, numOrNull(data.ram && data.ram.percent), SPARKLINE_CAP);
+        pushCapped(spark.disk, numOrNull(data.disk && data.disk.percent), SPARKLINE_CAP);
+      }
+
+      // The pill is always visible; the section hides with the detection
+      // state. A missing sub-object renders that card's values as `--`.
+      function renderHardware() {
+        var hw = state.hardware;
+        var data = hw.data;
+        els.hwPill.textContent = hw.detected ? 'hardware: enabled' : 'hardware: not detected';
+        els.hwPill.className = 'badge ' + (hw.detected ? 'online' : 'offline');
+        els.hwDownload.hidden = hw.detected;
+        els.hwSection.hidden = !hw.detected;
+        if (!hw.detected || !data) return;
+        // GPU cards: one per entry of gpus; gpus: [] hides only the GPU
+        // cards. Stale cards (GPU count shrank) are removed.
+        var gpus = Array.isArray(data.gpus) ? data.gpus : [];
+        for (var i = 0; i < gpus.length; i++) renderHwGpuCard(i, gpus[i] || {});
+        for (var cid in hwGpuCards) {
+          if (Number(cid) >= gpus.length) {
+            hwGpuCards[cid].remove();
+            delete hwGpuCards[cid];
+          }
+        }
+        var cpu = (data.cpu && typeof data.cpu === 'object') ? data.cpu : null;
+        setText('hw-cpu-percent', cpu === null ? '--' : hwUnit(cpu.percent, '%'));
+        setText('hw-cpu-freq', cpu === null ? '--' : hwUnit(cpu.freq_mhz, 'MHz'));
+        setText('hw-cpu-cores', cpu === null ? '--' : hwPair(cpu.cores_physical, cpu.cores_logical, ''));
+        var ram = (data.ram && typeof data.ram === 'object') ? data.ram : null;
+        setText('hw-ram-percent', ram === null ? '--' : hwUnit(ram.percent, '%'));
+        setText('hw-ram-used', ram === null ? '--' : hwPair(ram.used_gb, ram.total_gb, 'GB'));
+        var disk = (data.disk && typeof data.disk === 'object') ? data.disk : null;
+        setText('hw-disk-percent', disk === null ? '--' : hwUnit(disk.percent, '%'));
+        setText('hw-disk-used', disk === null ? '--' : hwPair(disk.used_gb, disk.total_gb, 'GB'));
+        setText('hw-disk-path', disk !== null && typeof disk.path === 'string' ? disk.path : '--');
+        drawHwSpark('hw-cpu-spark', state.hardware.spark.cpu);
+        drawHwSpark('hw-ram-spark', state.hardware.spark.ram);
+        drawHwSpark('hw-disk-spark', state.hardware.spark.disk);
+      }
+
+      // Detection state transition: persist the enabled flag, switch the
+      // poll cadence, re-render (pill + section visibility).
+      function setHwDetected(detected) {
+        if (state.hardware.detected === detected) return;
+        state.hardware.detected = detected;
+        if (detected) storageSet(HW_STORAGE_KEY, '1');
+        else storageRemove(HW_STORAGE_KEY);
+        startHwTimer(detected ? HW_STEADY_MS : HW_FAST_MS);
+      }
+
+      // tickHw: one /hw poll. A failed poll (reject, non-2xx, bad JSON,
+      // or a body without a gpus array) counts as a failure; 3
+      // consecutive failures hide the section again. A success resets
+      // the counter, stores the payload, and samples the sparklines.
+      async function tickHw() {
+        var data = null;
+        try {
+          var res = await fetch(config.hw + '/hw');
+          if (res.ok) data = await res.json();
+        } catch {
+          data = null; // unreachable / bad JSON: a failed poll, never throw
+        }
+        if (data === null || typeof data !== 'object' || !Array.isArray(data.gpus)) {
+          state.hardware.failures += 1;
+          if (state.hardware.detected && state.hardware.failures >= HW_FAILURE_LIMIT) {
+            setHwDetected(false);
+          }
+          renderHardware();
+          return;
+        }
+        state.hardware.failures = 0;
+        state.hardware.data = data;
+        if (!state.hardware.detected) setHwDetected(true);
+        sampleHardwareSparklines(data);
+        renderHardware();
+      }
+
       function updateClock() {
         var now = new Date();
         els.clock.textContent = now.toLocaleTimeString();
@@ -1012,6 +1287,19 @@
       timers.fireProps = tickProps; // the exact callback the interval runs
       makeTimer('props', timers.fireProps, config.propsRefreshMs);
       makeTimer('clock', updateClock, timers.clockMs);
+      // The hw cadence follows the detection state, so startHwTimer
+      // re-creates the interval (and updates its registered entry) when
+      // the state flips; the initial cadence honors the persisted flag.
+      function startHwTimer(ms) {
+        if (ids.hw !== undefined) clearInterval(ids.hw);
+        ids.hw = setInterval(tickHw, ms);
+        for (var i = 0; i < timers.registered.length; i++) {
+          if (timers.registered[i].name === 'hw') timers.registered[i].ms = ms;
+        }
+      }
+      var hwInitialMs = initialHwInterval(storageGet(HW_STORAGE_KEY));
+      timers.registered.push({ name: 'hw', ms: hwInitialMs });
+      startHwTimer(hwInitialMs);
 
       function stop() {
         for (var name in ids) clearInterval(ids[name]);
@@ -1026,6 +1314,7 @@
       tickMetrics();
       tickSlots();
       tickProps();
+      tickHw();
 
       // Testable surface for the jsdom harness (see intents/connectivity.md
       // "Testability"): state, config, tick functions, timer registration,
@@ -1037,6 +1326,12 @@
         tickMetrics: tickMetrics,
         tickSlots: tickSlots,
         tickProps: tickProps,
+        tickHw: tickHw, // M6 (intents/hardware.md)
+        renderHardware: renderHardware,
+        initialHwInterval: initialHwInterval, // pure, for unit tests (intents/hardware.md)
+        HW_FAST_MS: HW_FAST_MS, // named cadence (intents/hardware.md)
+        HW_STEADY_MS: HW_STEADY_MS, // named cadence (intents/hardware.md)
+        HW_FAILURE_LIMIT: HW_FAILURE_LIMIT, // named failure limit (intents/hardware.md)
         updateClock: updateClock,
         parsePrometheus: parsePrometheus, // pure, for unit tests
         counterRate: counterRate, // pure, for unit tests
