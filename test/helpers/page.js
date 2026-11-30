@@ -85,6 +85,9 @@ function readPageScript(indexPath = DEFAULT_INDEX) {
  * @param {string} [options.html] page HTML (default: read the repo's index.html)
  * @param {string} [options.htmlPath] path to read page HTML from
  * @param {string} [options.url] document URL (default: http://localhost/)
+ * @param {object} [options.storage] entries to pre-set on
+ *   window.localStorage (key -> value string) before the page script
+ *   runs — for testing fresh loads with persisted state
  * @param {string} [options.extraScript] extra script to run after the page script
  * @returns {{
  *   window: object, document: object, title: string,
@@ -144,6 +147,13 @@ function createPage(options = {}) {
       if (handle && typeof handle.unref === 'function') handle.unref();
       return handle;
     };
+  }
+
+  // --- pre-seeded localStorage (before any page script runs) ------------
+  if (options.storage) {
+    for (const [key, value] of Object.entries(options.storage)) {
+      window.localStorage.setItem(key, value);
+    }
   }
 
   // --- fetch stub: map of URL -> handler(url) -> Response|Promise -------

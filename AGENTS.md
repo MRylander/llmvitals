@@ -115,7 +115,13 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   `intents/hardware.md`): GPU/CPU/RAM/disk cards with sparklines fed by
   a 2 s → 5 s `/hw` poll (null → `--`), an auto-hide detection state
   machine with `localStorage` persistence, and an always-visible
-  "not detected" pill with a placeholder download pointer.
+  "not detected" pill with a placeholder download pointer, the M7
+  speculative-decoding section (see `intents/speculative.md`): visible
+  only when the spec counters are non-zero, with acceptance rate, mean
+  acceptance length, and per-position values, gen-tok/s threshold
+  colors (> 40 green / > 15 amber / else red), a responsive single-
+  column breakpoint, and the in-page settings bar (server/hw/poll,
+  `localStorage` persistence, see `intents/config.md`).
 - `package.json` — scripts only: `test` (lint first, then
   `node --test test/`), `lint` (ESLint on the *extracted* page
   script), `mock-server` (standalone mock llama-server). No build
@@ -127,7 +133,9 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   `03-slots.test.js` the M3 slot grid,
   `04-history.test.js` the M4 history buffers and charts,
   `05-request-log.test.js` the M5 request log and composites,
-  `06-hardware.test.js` the M6 hardware cards and detection). Page-created
+  `06-hardware.test.js` the M6 hardware cards and detection,
+  `07-spec-settings.test.js` the M7 speculative stats, threshold
+  colors, settings bar, and config precedence). Page-created
   timers are unref'd so open jsdom windows can never block process
   exit, and the page exposes a `window.llmvitals` API (state, config,
   tick functions, `stop()`) so tests drive ticks without real timers.
@@ -145,19 +153,7 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   working agreement for anyone (human or agent) working in this repo.
 - `INTENTS.md` — lookup directory of the intent files.
 - `intents/` — intent files: what the code is supposed to do.
-- `repo-init.md` — the initialization prompt used to set up this
-  repository's working philosophy.
 - `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`,
   `GEMINI.md` — thin pointer files that direct other coding tools to this
   file; never duplicate this file's content there.
 - `LICENSE` — Apache-2.0.
-
-## Getting started (early repo)
-
-The repository is still in its earliest stages: `index.html` is a shell
-and the test harness (`test/`) is the main living code, so this file,
-`INTENTS.md`, and the intents in `intents/` are the primary context. As
-the dashboard grows, revisit `repo-init.md` as part of each task until
-the repository can develop on its own (code, tests, and intents
-covering the whole). When that is no longer needed, remove this section
-and the reference.

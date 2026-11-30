@@ -44,7 +44,13 @@ intent: the file, and what it covers. Keep this index in sync with
   poll → 5 s steady poll, 3 failures back to not-detected, `localStorage`
   persistence), null → `--` rendering, `gpus: []` hiding only the GPU
   cards, and the "not detected" pill with a placeholder download pointer.
-- [`intents/config.md`](intents/config.md) — URL-parameter configuration:
-  `server` (default `http://localhost:8080`), `hw` (default
-  `http://localhost:8083`), and `poll` (default 1000 ms), with validation
-  rules and fallbacks to defaults.
+- [`intents/speculative.md`](intents/speculative.md) — the M7
+  speculative-decoding section: the spec counters consumed, the
+  visibility rule (section absent from the DOM while all counters are
+  0), acceptance rate and mean acceptance length (zero denominators
+  render `--`), per-position values only when present, and the gen
+  tok/s threshold colors (> 40 green, > 15 amber, else red).
+- [`intents/config.md`](intents/config.md) — configuration: URL params
+  (`server`, `hw`, `poll`) and the M7 in-page settings bar (validate +
+  apply immediately + persist to `localStorage`), with validation rules
+  and the full precedence URL param > `localStorage` > default.

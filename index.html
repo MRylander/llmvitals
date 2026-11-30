@@ -127,6 +127,42 @@
       text-transform: uppercase;
       letter-spacing: 0.05em;
     }
+    .settings {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-top: 0.5rem;
+    }
+    .settings input {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--fg);
+      border-radius: 6px;
+      padding: 0.25rem 0.5rem;
+      font-size: 0.8rem;
+      font-family: inherit;
+    }
+    .settings .server { flex: 1 1 240px; min-width: 180px; }
+    .settings .hw { flex: 1 1 200px; min-width: 160px; }
+    .settings .poll { width: 90px; }
+    .settings button {
+      background: var(--border);
+      color: var(--fg);
+      border: none;
+      border-radius: 6px;
+      padding: 0.3rem 0.75rem;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .gen-tps-green { color: var(--online); }
+    .gen-tps-amber { color: #d29922; }
+    .gen-tps-red { color: var(--offline); }
+    .spec-per-pos { margin-top: 0.5rem; }
+    @media (max-width: 719px) {
+      .cards { grid-template-columns: 1fr; }
+      .settings .server, .settings .hw { flex-basis: 100%; }
+    }
   </style>
 </head>
 <body>
@@ -138,6 +174,15 @@
       <a id="hw-download" href="https://github.com/rylander/llmvitals/releases">download</a>
       <time id="clock" datetime=""></time>
     </header>
+    <section class="settings" aria-label="settings">
+      <label class="card-label" for="settings-server">server</label>
+      <input class="server" id="settings-server" type="text" spellcheck="false" autocomplete="off">
+      <label class="card-label" for="settings-hw">hw</label>
+      <input class="hw" id="settings-hw" type="text" spellcheck="false" autocomplete="off">
+      <label class="card-label" for="settings-poll">poll (ms)</label>
+      <input class="poll" id="settings-poll" type="text" inputmode="numeric" spellcheck="false" autocomplete="off">
+      <button id="settings-save" type="button">save</button>
+    </section>
     <section class="identity" aria-label="server identity">
       <span id="model-name">—</span>
       <span id="build-info"></span>
@@ -262,8 +307,7 @@
     </section>
   </main>
   <script>
-    // llmvitals page script — M1 skeleton + connectivity
-    // (intents/connectivity.md, intents/config.md).
+    // llmvitals page script — M1–M7 (see intents/, one file per area).
     (function () {
       'use strict';
 
@@ -287,30 +331,55 @@
         return u.origin + path;
       }
 
+      // M7 (intents/config.md): the settings-bar persistence key.
+      var CONFIG_STORAGE_KEY = 'llmvitals.config';
+
+      function parsePollMs(raw) {
+        if (raw === null || raw === undefined) return null;
+        var n = Number(raw);
+        return (Number.isFinite(n) && n > 0) ? n : null;
+      }
+
+      // Stored config (M7): a JSON object under CONFIG_STORAGE_KEY. A
+      // corrupted or non-object value is treated as absent, and a
+      // storage that throws degrades to non-persistent, never an error.
+      function readStoredConfig(win) {
+        try {
+          var raw = win.localStorage.getItem(CONFIG_STORAGE_KEY);
+          if (raw === null) return {};
+          var obj = JSON.parse(raw);
+          return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
+        } catch {
+          return {};
+        }
+      }
+
+      // Precedence (intents/config.md): URL param > localStorage >
+      // default, decided per value; an invalid value falls through to
+      // the next lower level. Pure (unit-testable).
+      function resolveConfig(urlValues, storedValues, defaults) {
+        function pick(urlRaw, storedRaw, valid) {
+          var v = valid(urlRaw);
+          if (v !== null) return v;
+          v = valid(storedRaw);
+          if (v !== null) return v;
+          return null;
+        }
+        return {
+          server: pick(urlValues.server, storedValues.server, normalizeServer) || defaults.server,
+          hw: pick(urlValues.hw, storedValues.hw, normalizeServer) || defaults.hw,
+          pollMs: pick(urlValues.pollMs, storedValues.pollMs, parsePollMs) || defaults.pollMs,
+          propsRefreshMs: defaults.propsRefreshMs,
+        };
+      }
+
       function readConfig(win) {
         var params = new URLSearchParams(win.location.search);
-        var config = {
-          server: DEFAULTS.server,
-          hw: DEFAULTS.hw,
-          pollMs: DEFAULTS.pollMs,
-          propsRefreshMs: DEFAULTS.propsRefreshMs,
-        };
-        var server = params.get('server');
-        if (server !== null) {
-          var normalized = normalizeServer(server);
-          if (normalized !== null) config.server = normalized;
-        }
-        var poll = params.get('poll');
-        if (poll !== null) {
-          var n = Number(poll);
-          if (Number.isFinite(n) && n > 0) config.pollMs = n;
-        }
-        var hw = params.get('hw');
-        if (hw !== null) {
-          var hwNormalized = normalizeServer(hw); // same rules as server
-          if (hwNormalized !== null) config.hw = hwNormalized;
-        }
-        return config;
+        return resolveConfig(
+          { server: params.get('server'), hw: params.get('hw'), pollMs: params.get('poll') },
+          readStoredConfig(win),
+          DEFAULTS
+        );
       }
 
       var config = readConfig(window);
@@ -328,6 +397,9 @@
         slots: {},
         // rolling, capped history (intents/history.md): 90 samples each
         history: { genTps: [], activeSlots: [] },
+        // speculative counters of the last successful /metrics sample
+        // (M7, intents/speculative.md); null until then
+        spec: null,
         // completed-request log, oldest -> newest, capped at 20
         // (intents/request-log.md); rendered newest-first
         requestLog: [],
@@ -343,6 +415,7 @@
       };
 
       var els = {
+        main: document.getElementById('app'),
         badge: document.getElementById('status-badge'),
         model: document.getElementById('model-name'),
         build: document.getElementById('build-info'),
@@ -430,6 +503,16 @@
         if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
         if (Number.isInteger(v)) return String(v);
         return String(Math.round(v * 10) / 10);
+      }
+
+      // Gen tok/s threshold colors (M7, intents/speculative.md):
+      // > 40 green, > 15 amber, otherwise red (exactly 40 -> amber,
+      // exactly 15 -> red). Non-finite (unknown) -> no class. Pure.
+      function genTpsColorClass(value) {
+        if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+        if (value > 40) return 'gen-tps-green';
+        if (value > 15) return 'gen-tps-amber';
+        return 'gen-tps-red';
       }
 
       function numOrNull(v) {
@@ -521,6 +604,122 @@
         if (typeof secondsTotal !== 'number' || !Number.isFinite(secondsTotal)) return null;
         if (!(secondsTotal > 0)) return null;
         return counterTotal / secondsTotal;
+      }
+
+      // ---- speculative decoding stats (M7, intents/speculative.md) -----
+
+      // Acceptance rate % = accepted / draft_tokens × 100;
+      // a zero denominator is unknown (null) and renders `--`, never a
+      // division by zero. Pure.
+      function specAcceptPct(accepted, draftTokens) {
+        if (typeof accepted !== 'number' || !Number.isFinite(accepted)) return null;
+        if (typeof draftTokens !== 'number' || !Number.isFinite(draftTokens)) return null;
+        if (!(draftTokens > 0)) return null;
+        return (accepted / draftTokens) * 100;
+      }
+
+      // Mean acceptance length = 1 + accepted / drafts;
+      // a zero denominator is unknown (null) and renders `--`. Pure.
+      function specMeanLen(accepted, drafts) {
+        if (typeof accepted !== 'number' || !Number.isFinite(accepted)) return null;
+        if (typeof drafts !== 'number' || !Number.isFinite(drafts)) return null;
+        if (!(drafts > 0)) return null;
+        return 1 + accepted / drafts;
+      }
+
+      // Per-position accepted counts, label-aware (the plain parser
+      // keeps only the first series per name): position -> value map.
+      // Malformed lines are skipped, never thrown on. Pure.
+      var SPEC_POS_LINE = /^llamacpp:spec_decode_num_accepted_tokens_per_pos_total\{([^}]*)\}\s+(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)$/;
+
+      function perPositionAccepted(text) {
+        var out = {};
+        var lines = String(text).split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          var m = SPEC_POS_LINE.exec(lines[i].trim());
+          if (!m) continue;
+          var pos = /(?:^|,)position=([^,}]+)/.exec(m[1]);
+          var n = pos ? Number(pos[1]) : NaN;
+          if (Number.isFinite(n) && !(n in out)) out[n] = Number(m[2]);
+        }
+        return out;
+      }
+
+      // The section is created on demand and removed again while all
+      // counters are 0 (intents/speculative.md "Visibility rule"): it
+      // is absent from the DOM, not empty.
+      var specEl = null;
+
+      function specSection() {
+        if (specEl) return specEl;
+        specEl = document.createElement('section');
+        specEl.className = 'speculative';
+        specEl.id = 'spec-section';
+        specEl.setAttribute('aria-label', 'speculative decoding');
+        var h = document.createElement('h2');
+        h.textContent = 'Speculative';
+        var cards = document.createElement('div');
+        cards.className = 'cards';
+        var card = function (label, id) {
+          var d = document.createElement('div');
+          d.className = 'card';
+          var l = document.createElement('div');
+          l.className = 'card-label';
+          l.textContent = label;
+          var v = document.createElement('div');
+          v.className = 'card-value';
+          v.id = id;
+          v.textContent = '--';
+          d.appendChild(l);
+          d.appendChild(v);
+          cards.appendChild(d);
+          return d;
+        };
+        var draftsCard = card('drafts', 'spec-drafts');
+        var draftSub = document.createElement('div');
+        draftSub.className = 'card-sub';
+        draftSub.id = 'spec-draft-sub';
+        draftSub.textContent = '--';
+        draftsCard.appendChild(draftSub);
+        var pos = document.createElement('div');
+        pos.className = 'card-sub spec-per-pos';
+        pos.id = 'spec-per-pos';
+        specEl.appendChild(h);
+        specEl.appendChild(card('acceptance rate', 'spec-accept'));
+        specEl.appendChild(card('mean acceptance length', 'spec-mean'));
+        specEl.appendChild(draftsCard);
+        specEl.appendChild(pos);
+        els.main.insertBefore(specEl, els.hwSection); // before hardware
+        return specEl;
+      }
+
+      function renderSpec() {
+        var s = state.spec;
+        var visible = s && (
+          (typeof s.draftTokens === 'number' && s.draftTokens > 0) ||
+          (typeof s.accepted === 'number' && s.accepted > 0) ||
+          (typeof s.drafts === 'number' && s.drafts > 0)
+        );
+        if (!visible) {
+          if (specEl) { specEl.remove(); specEl = null; }
+          return;
+        }
+        specSection(); // create on demand (intents/speculative.md)
+        var acc = specAcceptPct(s.accepted, s.draftTokens);
+        setText('spec-accept', acc === null ? '--' : formatValue(acc) + ' %');
+        var mean = specMeanLen(s.accepted, s.drafts);
+        setText('spec-mean', mean === null ? '--' : formatValue(mean));
+        setText('spec-drafts', formatValue(s.drafts));
+        setText('spec-draft-sub',
+          'accepted ' + formatValue(s.accepted) + ' / draft tokens ' + formatValue(s.draftTokens));
+        var parts = [];
+        if (s.perPos) {
+          var positions = Object.keys(s.perPos).map(Number).sort(function (a, b) { return a - b; });
+          for (var i = 0; i < positions.length; i++) {
+            parts.push('pos ' + positions[i] + ': ' + formatValue(s.perPos[positions[i]]));
+          }
+        }
+        setText('spec-per-pos', parts.join('  ·  '));
       }
 
       // ---- history: buffers + charts (intents/history.md) --------------
@@ -624,6 +823,8 @@
       function renderGenTps() {
         var value = aggregateGenTps(activeSlotRates(), state.gaugeGenTps);
         els.genTps.textContent = formatValue(value);
+        var cls = genTpsColorClass(value); // M7 threshold colors
+        els.genTps.className = cls ? 'card-value ' + cls : 'card-value';
         if (state.metricsDerived) state.metricsDerived.genTps = value;
       }
 
@@ -869,11 +1070,12 @@
       async function tickMetrics(now) {
         var t = (typeof now === 'number' && Number.isFinite(now)) ? now : Date.now();
 
-        var values;
+        var values, body;
         try {
           var res = await fetch(config.server + '/metrics');
           if (!res.ok) return; // keep last-known values
-          values = parsePrometheus(await res.text());
+          body = await res.text();
+          values = parsePrometheus(body);
         } catch {
           return; // offline: keep last-known values, never throw
         }
@@ -904,6 +1106,15 @@
         state.metrics = { lastTime: t, prevPredicted: predictedTotal, prevPrompt: promptTotal };
         state.metricsDerived = derived;
         state.gaugeGenTps = derived.genTps; // gauge feeds the gen card as fallback
+        // M7 speculative counters (intents/speculative.md); the raw body
+        // also feeds the label-aware per-position scan.
+        state.spec = {
+          draftTokens: numOrNull(values['llamacpp:spec_decode_num_draft_tokens_total']),
+          accepted: numOrNull(values['llamacpp:spec_decode_num_accepted_tokens_total']),
+          drafts: numOrNull(values['llamacpp:spec_decode_num_drafts_total']),
+          perPos: perPositionAccepted(body),
+        };
+        renderSpec();
         renderMetrics(derived);
       }
 
@@ -1305,6 +1516,58 @@
         for (var name in ids) clearInterval(ids[name]);
       }
 
+      // ---- settings bar (M7, intents/config.md) --------------------------
+
+      var settingsEls = {
+        server: document.getElementById('settings-server'),
+        hw: document.getElementById('settings-hw'),
+        poll: document.getElementById('settings-poll'),
+        save: document.getElementById('settings-save'),
+      };
+
+      // Re-create the health/metrics/slots intervals at config.pollMs,
+      // updating their registered entries in place.
+      function restartPollTimers() {
+        var fns = { health: tickHealth, metrics: timers.fireMetrics, slots: timers.fireSlots };
+        for (var name in fns) {
+          clearInterval(ids[name]);
+          ids[name] = setInterval(fns[name], config.pollMs);
+          for (var i = 0; i < timers.registered.length; i++) {
+            if (timers.registered[i].name === name) timers.registered[i].ms = config.pollMs;
+          }
+        }
+      }
+
+      // The inputs always show the *effective* configuration.
+      function renderSettingsInputs() {
+        settingsEls.server.value = config.server;
+        settingsEls.hw.value = config.hw;
+        settingsEls.poll.value = String(config.pollMs);
+      }
+
+      // On save: validate each input with the config rules; a valid
+      // value is applied immediately (server/hw on the next fetch, poll
+      // via re-created intervals) and the resulting config is persisted
+      // to localStorage; an invalid input keeps the current value and is
+      // never persisted. Saving never throws.
+      function saveSettings() {
+        var server = normalizeServer(settingsEls.server.value);
+        var hw = normalizeServer(settingsEls.hw.value);
+        var poll = parsePollMs(settingsEls.poll.value);
+        if (server !== null) config.server = server;
+        if (hw !== null) config.hw = hw;
+        if (poll !== null) config.pollMs = poll;
+        renderSettingsInputs();
+        if (poll !== null) restartPollTimers();
+        storageSet(CONFIG_STORAGE_KEY, JSON.stringify({
+          server: config.server,
+          hw: config.hw,
+          pollMs: config.pollMs,
+        }));
+      }
+      settingsEls.save.addEventListener('click', saveSettings);
+      renderSettingsInputs();
+
       // ---- start ---------------------------------------------------------
       updateClock();
       renderStatus();
@@ -1352,6 +1615,15 @@
         seriesAvg: seriesAvg, // pure, for unit tests
         drawLineChart: drawLineChart, // pure (data-driven), for unit tests
         renderHistory: renderHistory,
+        // M7 (intents/speculative.md, intents/config.md)
+        specAcceptPct: specAcceptPct, // pure, for unit tests
+        specMeanLen: specMeanLen, // pure, for unit tests
+        perPositionAccepted: perPositionAccepted, // pure, for unit tests
+        genTpsColorClass: genTpsColorClass, // pure, for unit tests
+        resolveConfig: resolveConfig, // pure, for unit tests
+        parsePollMs: parsePollMs, // pure, for unit tests
+        saveSettings: saveSettings,
+        renderSpec: renderSpec,
         timers: timers,
         stop: stop,
       };
