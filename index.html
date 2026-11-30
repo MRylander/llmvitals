@@ -104,6 +104,20 @@
     .sparkline { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.35rem; }
     .sparkline .card-label { min-width: 3.2rem; }
     .sparkline canvas { display: block; background: var(--bg); }
+    .request-log { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    .request-log th, .request-log td {
+      padding: 0.25rem 0.5rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      font-variant-numeric: tabular-nums;
+    }
+    .request-log th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
   </style>
 </head>
 <body>
@@ -148,6 +162,18 @@
           <div class="card-label">decode calls</div>
           <div class="card-value" id="decode-calls">—</div>
         </div>
+        <div class="card">
+          <div class="card-label">cache hit rate</div>
+          <div class="card-value" id="cache-hit">--</div>
+        </div>
+        <div class="card">
+          <div class="card-label">avg gen tok/s (all-time)</div>
+          <div class="card-value" id="avg-gen-tps">--</div>
+        </div>
+        <div class="card">
+          <div class="card-label">avg prompt tok/s (all-time)</div>
+          <div class="card-value" id="avg-prompt-tps">--</div>
+        </div>
       </div>
     </section>
     <section class="slots" aria-label="slots">
@@ -172,7 +198,22 @@
       </div>
       <div class="sparklines" id="sparkline-list"></div>
     </section>
-    <!-- later milestones (log) land below here -->
+    <section class="requests" aria-label="completed requests">
+      <h2>Requests</h2>
+      <table class="request-log" id="request-log">
+        <thead>
+          <tr>
+            <th>time</th>
+            <th>slot</th>
+            <th>tokens</th>
+            <th>duration</th>
+            <th>gen tok/s</th>
+            <th>prompt tok/s</th>
+          </tr>
+        </thead>
+        <tbody id="request-log-body"></tbody>
+      </table>
+    </section>
   </main>
   <script>
     // llmvitals page script — M1 skeleton + connectivity
@@ -234,6 +275,10 @@
         slots: {},
         // rolling, capped history (intents/history.md): 90 samples each
         history: { genTps: [], activeSlots: [] },
+        // completed-request log, oldest -> newest, capped at 20
+        // (intents/request-log.md); rendered newest-first
+        requestLog: [],
+        logSeq: 0, // monotonic per-entry sequence for stable row ids
       };
 
       var els = {
@@ -253,6 +298,10 @@
         decodeCalls: document.getElementById('decode-calls'),
         slotGrid: document.getElementById('slot-grid'),
         sparklineList: document.getElementById('sparkline-list'),
+        requestLogBody: document.getElementById('request-log-body'),
+        cacheHit: document.getElementById('cache-hit'),
+        avgGenTps: document.getElementById('avg-gen-tps'),
+        avgPromptTps: document.getElementById('avg-prompt-tps'),
       };
 
       function renderStatus() {
@@ -367,12 +416,55 @@
         return sum;
       }
 
+      // ---- request log + composites (M5) --------------------------------
+
+      // Completed-request derivation (intents/request-log.md). All
+      // timestamps are ms since epoch. The prompt phase is start ->
+      // firstDecodedTime; the gen phase is firstDecodedTime -> completion.
+      // A phase that is unobservable (missing marker or zero duration,
+      // e.g. the whole request inside one poll gap) yields null — the
+      // UI renders `--`, never a division by zero or NaN.
+      function completionStats(startTime, firstDecodedTime, completionTime, tokens, promptTokens) {
+        var finite = function (v) { return typeof v === 'number' && Number.isFinite(v); };
+        var durationSec = (finite(startTime) && finite(completionTime) && completionTime > startTime)
+          ? (completionTime - startTime) / 1000 : null;
+        var genTps = (finite(firstDecodedTime) && finite(completionTime) && completionTime > firstDecodedTime
+          && finite(tokens) && tokens > 0)
+          ? tokens / ((completionTime - firstDecodedTime) / 1000) : null;
+        var promptTps = (finite(startTime) && finite(firstDecodedTime) && firstDecodedTime > startTime
+          && finite(promptTokens) && promptTokens > 0)
+          ? promptTokens / ((firstDecodedTime - startTime) / 1000) : null;
+        return { durationSec: durationSec, genTps: genTps, promptTps: promptTps };
+      }
+
+      // KV-cache prompt hit rate % = cached / (cached + processed) × 100;
+      // a zero denominator (no prompt tokens yet) is unknown (null) —
+      // never a division by zero (intents/metrics.md).
+      function cacheHitPct(cachedTotal, processedTotal) {
+        if (typeof cachedTotal !== 'number' || !Number.isFinite(cachedTotal)) return null;
+        if (typeof processedTotal !== 'number' || !Number.isFinite(processedTotal)) return null;
+        var denom = cachedTotal + processedTotal;
+        if (!(denom > 0)) return null;
+        return (cachedTotal / denom) * 100;
+      }
+
+      // All-time average speed = cumulative counter / cumulative seconds
+      // (intents/metrics.md); a zero (or missing/negative) denominator is
+      // unknown (null), never a division by zero.
+      function allTimeRate(counterTotal, secondsTotal) {
+        if (typeof counterTotal !== 'number' || !Number.isFinite(counterTotal)) return null;
+        if (typeof secondsTotal !== 'number' || !Number.isFinite(secondsTotal)) return null;
+        if (!(secondsTotal > 0)) return null;
+        return counterTotal / secondsTotal;
+      }
+
       // ---- history: buffers + charts (intents/history.md) --------------
 
       // Rolling-buffer caps, named (not magic): 90 samples (~1.5 min at
       // the default 1 s poll) for the charts, 30 for sparklines.
       var CHART_CAP = 90;
       var SPARKLINE_CAP = 30;
+      var REQUEST_LOG_CAP = 20; // M5: completed-request log retention (intents/request-log.md)
 
       // Push one finite sample, evicting the oldest past the cap.
       // Non-finite values are never stored.
@@ -673,6 +765,10 @@
         els.promptRate.textContent = d.promptTokensPerMin === null
           ? '—' : formatValue(d.promptTokensPerMin) + ' tok/min';
         els.decodeCalls.textContent = formatValue(d.decodeCalls);
+        // M5 composites: unknown (null) renders `--`, never NaN
+        els.cacheHit.textContent = d.cacheHitPct === null ? '--' : formatValue(d.cacheHitPct) + ' %';
+        els.avgGenTps.textContent = d.allTimeGenTps === null ? '--' : formatValue(d.allTimeGenTps) + ' tok/s';
+        els.avgPromptTps.textContent = d.allTimePromptTps === null ? '--' : formatValue(d.allTimePromptTps) + ' tok/s';
       }
 
       // ---- ticks: plain functions, driven by intervals ------------------
@@ -717,7 +813,10 @@
           return; // offline: keep last-known values, never throw
         }
         var predictedTotal = numOrNull(values['llamacpp:tokens_predicted_total']);
+        var predictedSeconds = numOrNull(values['llamacpp:tokens_predicted_seconds_total']);
         var promptTotal = numOrNull(values['llamacpp:prompt_tokens_total']);
+        var promptSeconds = numOrNull(values['llamacpp:prompt_seconds_total']);
+        var cachedTotal = numOrNull(values['llamacpp:prompt_tokens_cached_total']);
         var dtSec = state.metrics.lastTime === null ? 0
           : Math.max(0, (t - state.metrics.lastTime) / 1000);
         var genRate = counterRate(state.metrics.prevPredicted, predictedTotal, dtSec);
@@ -732,6 +831,10 @@
           decodeCalls: numOrNull(values['llamacpp:n_decode_total']),
           genTokensPerMin: genRate === null ? null : genRate * 60,
           promptTokensPerMin: promptRate === null ? null : promptRate * 60,
+          // M5 composites from the cumulative counters (intents/metrics.md)
+          cacheHitPct: cacheHitPct(cachedTotal, promptTotal),
+          allTimeGenTps: allTimeRate(predictedTotal, predictedSeconds),
+          allTimePromptTps: allTimeRate(promptTotal, promptSeconds),
         };
         state.metrics = { lastTime: t, prevPredicted: predictedTotal, prevPrompt: promptTotal };
         state.metricsDerived = derived;
@@ -761,8 +864,9 @@
             prevDecoded: null, prevTime: null, tps: null, active: false,
             startTime: null, progressPct: null, ctxPct: null, params: '',
             tpsHist: [], // M4 sparkline buffer (intents/history.md)
+            firstDecodedTime: null, lastPromptTokens: null, // M5 (intents/request-log.md)
           };
-          var wasActive = prev.active; // for the M4 sparkline reset
+          var wasActive = prev.active; // for the M4 sparkline + M5 completion
           // Idle slots carry only id/is_processing/speculative/n_ctx —
           // next_token exists only while a task runs.
           var active = raw.is_processing === true;
@@ -775,6 +879,16 @@
               tps = slotTpsRate(prev.prevDecoded, nDecoded, (t - prev.prevTime) / 1000);
             }
             prev.startTime = prev.active ? (prev.startTime !== null ? prev.startTime : t) : t;
+            // M5 timing markers (intents/request-log.md): the first
+            // sample with decoded tokens marks the end of the prompt
+            // phase; n_decoded returning to 0 (task restart) re-arms it.
+            if (nDecoded !== null) {
+              if (nDecoded > 0 && prev.firstDecodedTime === null) prev.firstDecodedTime = t;
+              if (nDecoded === 0) prev.firstDecodedTime = null;
+            }
+            if (typeof raw.n_prompt_tokens === 'number' && Number.isFinite(raw.n_prompt_tokens)) {
+              prev.lastPromptTokens = raw.n_prompt_tokens;
+            }
           }
           prev.active = active;
           prev.tps = tps; // null on the first active sample -> renders —
@@ -787,9 +901,27 @@
             prev.prevDecoded = nDecoded;
             prev.prevTime = t;
           } else {
-            // idle (or unusable sample): reset so the next task is fresh
+            // idle (or unusable sample): capture the completion BEFORE
+            // the reset (M5, intents/request-log.md), then reset so the
+            // next task is fresh
+            if (wasActive && !active) {
+              var stats = completionStats(prev.startTime, prev.firstDecodedTime,
+                t, prev.prevDecoded, prev.lastPromptTokens);
+              state.requestLog.push({
+                seq: ++state.logSeq,
+                time: t,
+                slot: id,
+                tokens: numOrNull(prev.prevDecoded),
+                durationSec: stats.durationSec,
+                genTps: stats.genTps,
+                promptTps: stats.promptTps,
+              });
+              while (state.requestLog.length > REQUEST_LOG_CAP) state.requestLog.shift();
+            }
             prev.prevDecoded = null;
             prev.prevTime = null;
+            prev.firstDecodedTime = null;
+            prev.lastPromptTokens = null;
           }
           // M4: the sparkline grows only while the slot is active with a
           // known live rate; active -> idle resets it (intents/history.md).
@@ -801,6 +933,33 @@
         renderGenTps(); // M3 supersession of the aggregate gen tok/s
         sampleHistory(); // M4: one history point per successful poll
         renderHistory();
+        renderRequestLog(); // M5: newest-first, capped at REQUEST_LOG_CAP
+      }
+
+      // The completed-request table (intents/request-log.md): newest
+      // first, one row per entry; unknown values render `--`.
+      function renderRequestLog() {
+        var body = els.requestLogBody;
+        body.textContent = '';
+        for (var i = state.requestLog.length - 1; i >= 0; i--) {
+          var e = state.requestLog[i];
+          var tr = document.createElement('tr');
+          tr.id = 'log-row-' + e.seq;
+          var cells = [
+            new Date(e.time).toLocaleTimeString(),
+            String(e.slot),
+            e.tokens === null ? '--' : formatValue(e.tokens),
+            e.durationSec === null ? '--' : formatValue(e.durationSec) + ' s',
+            e.genTps === null ? '--' : formatValue(e.genTps) + ' tok/s',
+            e.promptTps === null ? '--' : formatValue(e.promptTps) + ' tok/s',
+          ];
+          for (var c = 0; c < cells.length; c++) {
+            var td = document.createElement('td');
+            td.textContent = cells[c];
+            tr.appendChild(td);
+          }
+          body.appendChild(tr);
+        }
       }
 
       // One history sample per successful /slots poll (intents/history.md):
@@ -887,6 +1046,11 @@
         aggregateGenTps: aggregateGenTps, // pure, for unit tests
         CHART_CAP: CHART_CAP, // named cap (intents/history.md)
         SPARKLINE_CAP: SPARKLINE_CAP, // named cap (intents/history.md)
+        REQUEST_LOG_CAP: REQUEST_LOG_CAP, // named cap (intents/request-log.md)
+        completionStats: completionStats, // pure, for unit tests (intents/request-log.md)
+        cacheHitPct: cacheHitPct, // pure, for unit tests (intents/metrics.md)
+        allTimeRate: allTimeRate, // pure, for unit tests (intents/metrics.md)
+        renderRequestLog: renderRequestLog,
         pushCapped: pushCapped, // pure, for unit tests
         yScale: yScale, // pure, for unit tests
         seriesPeak: seriesPeak, // pure, for unit tests

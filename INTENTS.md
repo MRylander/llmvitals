@@ -20,7 +20,9 @@ intent: the file, and what it covers. Keep this index in sync with
   Prometheus parser rules, counter-reset-safe rate math, the server
   metric cards (incl. the "busy slots" labeling rule), the aggregate
   gen tok/s supersession (sum of live per-slot rates, gauge fallback),
-  and error behavior.
+  the M5 workload-accounting composites (cache hit rate, all-time
+  average gen/prompt speeds; zero denominators render `--`), and error
+  behavior.
 - [`intents/slots.md`](intents/slots.md) — the M3 slot grid: per-slot
   GEN/IDLE state machine, live per-slot tok/s from `n_decoded` deltas,
   progress % and context usage %, per-request sampling params, the
@@ -31,6 +33,11 @@ intent: the file, and what it covers. Keep this index in sync with
   aggregate gen tok/s and active-slot count, per-slot tok/s
   sparklines, session peak/average semantics, and the data-driven
   canvas chart contract (y-scale, gridlines, current-value labels).
+- [`intents/request-log.md`](intents/request-log.md) — the M5
+  completed-request log: active→idle transition detection, entry
+  fields and the start/first-decoded/completion timing model (gen vs
+  prompt phases, unobservable phases render `--`), last-20 retention,
+  newest-first rendering.
 - [`intents/config.md`](intents/config.md) — URL-parameter configuration:
   `server` (default `http://localhost:8080`) and `poll` (default 1000 ms),
   with validation rules and fallbacks to defaults.

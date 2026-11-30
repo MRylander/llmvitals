@@ -23,8 +23,11 @@ catalog:
 | `llamacpp:prompt_tokens_seconds` | gauge | prompt tok/s card |
 | `llamacpp:requests_processing` | gauge | busy slots card |
 | `llamacpp:requests_deferred` | gauge | queued sub-line of the busy slots card |
-| `llamacpp:tokens_predicted_total` | counter | total generated tokens + tokens/min |
-| `llamacpp:prompt_tokens_total` | counter | total prompt tokens + tokens/min |
+| `llamacpp:tokens_predicted_total` | counter | total generated tokens + tokens/min; all-time avg gen speed |
+| `llamacpp:tokens_predicted_seconds_total` | counter | all-time avg gen speed (denominator) |
+| `llamacpp:prompt_tokens_total` | counter | total prompt tokens + tokens/min; all-time avg prompt speed; cache hit rate (denominator part) |
+| `llamacpp:prompt_tokens_cached_total` | counter | cache hit rate (numerator) |
+| `llamacpp:prompt_seconds_total` | counter | all-time avg prompt speed (denominator) |
 | `llamacpp:n_decode_total` | counter | decode calls card |
 
 **Supersession (M3, see `intents/slots.md`):** the aggregate gen tok/s
@@ -61,12 +64,34 @@ rate math itself lives in `intents/slots.md`.
 - Until a second sample exists (or a counter is missing), the rate is
   unknown and rendered as `—`.
 
+### Workload-accounting composites (M5)
+
+Computed client-side from the **cumulative** counter values of the most
+recent successful sample ("all-time" = since server start). They follow the same conventions
+as the rest of the metric model:
+missing/non-finite inputs yield an unknown value, and no rendered value
+may ever be NaN.
+
+- **KV-cache prompt hit rate** =
+  `prompt_tokens_cached_total / (prompt_tokens_cached_total +
+  prompt_tokens_total)` × 100. A zero denominator (no prompt tokens
+  processed at all) is unknown → `--`, never a division by zero.
+- **All-time average gen speed** =
+  `tokens_predicted_total / tokens_predicted_seconds_total` (tok/s).
+- **All-time average prompt speed** =
+  `prompt_tokens_total / prompt_seconds_total` (tok/s).
+- A denominator of 0 (or ≤ 0 / missing) renders `--`.
+
 ### Server metric cards
 
 Rendered in a "Server" card section: gen tok/s (M3-superseded — see
 above), prompt tok/s, **busy slots** with a queued sub-line, total
 generated tokens with a tok/min sub-line, total prompt tokens with a
-tok/min sub-line, and decode calls.
+tok/min sub-line, decode calls, and the three M5 composite cards: cache
+hit rate (percent), all-time average gen speed (tok/s), and all-time
+average prompt speed (tok/s). Unknown composite values render `--`
+(the log/composite convention of this milestone), unknown rates and
+gauges elsewhere still render `—`.
 
 - **Labeling rule:** `requests_processing` counts
   busy *slots*, not requests — the card must be labeled "busy slots",
@@ -85,7 +110,8 @@ tok/min sub-line, and decode calls.
 
 ### Testability
 
-- The parser, the counter-rate function, and the metrics tick are plain
+- The parser, the counter-rate function, the composite functions
+  (`cacheHitPct`, `allTimeRate`), and the metrics tick are plain
   functions exposed on `window.llmvitals` (`parsePrometheus`,
   `counterRate`, `tickMetrics`, `timers.fireMetrics`) so the jsdom
   harness can unit-test the pure functions and drive ticks deterministically
@@ -96,7 +122,8 @@ tok/min sub-line, and decode calls.
 
 ## Non-goals
 
-- No per-slot metrics (M3, `intents/slots.md`), no charts,
-  request log, or hardware data — later milestones (M4–M6).
-- No history/peak tracking yet (M4 adds rolling history).
+- No per-slot metrics (M3, `intents/slots.md`), no hardware
+  data — later milestone (M6).
+- No completed-request log here (M5, `intents/request-log.md`); this
+  intent only carries that milestone's composite formulas.
 - No in-page settings; config comes from `intents/config.md`.
