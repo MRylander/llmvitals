@@ -99,6 +99,11 @@
       overflow: hidden;
     }
     .bar-fill { height: 100%; background: var(--online); width: 0; }
+    .chart-card canvas { display: block; margin-top: 0.4rem; background: var(--bg); }
+    .chart-card .card-label span { color: var(--fg); font-size: 0.9rem; }
+    .sparkline { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.35rem; }
+    .sparkline .card-label { min-width: 3.2rem; }
+    .sparkline canvas { display: block; background: var(--bg); }
   </style>
 </head>
 <body>
@@ -149,7 +154,25 @@
       <h2>Slots</h2>
       <div class="cards" id="slot-grid"></div>
     </section>
-    <!-- later milestones (charts, log) land below here -->
+    <section class="history" aria-label="history">
+      <h2>History</h2>
+      <div class="cards charts">
+        <div class="card chart-card">
+          <div class="card-label">gen tok/s <span id="chart-gen-current">--</span></div>
+          <div class="card-sub" id="chart-gen-peak">--</div>
+          <div class="card-sub" id="chart-gen-avg">--</div>
+          <canvas id="chart-gen-canvas" width="520" height="90"></canvas>
+        </div>
+        <div class="card chart-card">
+          <div class="card-label">active slots <span id="chart-slots-current">--</span></div>
+          <div class="card-sub" id="chart-slots-peak">--</div>
+          <div class="card-sub" id="chart-slots-avg">--</div>
+          <canvas id="chart-slots-canvas" width="520" height="90"></canvas>
+        </div>
+      </div>
+      <div class="sparklines" id="sparkline-list"></div>
+    </section>
+    <!-- later milestones (log) land below here -->
   </main>
   <script>
     // llmvitals page script — M1 skeleton + connectivity
@@ -206,8 +229,11 @@
         metricsDerived: null, // last computed card values (intents/metrics.md)
         gaugeGenTps: null, // last predicted_tokens_seconds gauge value
         // per-slot map keyed by slot id (intents/slots.md; 04/05 build on it):
-        // {prevDecoded, prevTime, tps, active, startTime, progressPct, ctxPct, params}
+        // {prevDecoded, prevTime, tps, active, startTime, progressPct, ctxPct, params,
+        //  tpsHist} — tpsHist is the M4 sparkline buffer (intents/history.md)
         slots: {},
+        // rolling, capped history (intents/history.md): 90 samples each
+        history: { genTps: [], activeSlots: [] },
       };
 
       var els = {
@@ -226,6 +252,7 @@
         promptRate: document.getElementById('prompt-rate'),
         decodeCalls: document.getElementById('decode-calls'),
         slotGrid: document.getElementById('slot-grid'),
+        sparklineList: document.getElementById('sparkline-list'),
       };
 
       function renderStatus() {
@@ -338,6 +365,88 @@
           if (typeof r === 'number' && Number.isFinite(r) && r > 0) sum += r;
         }
         return sum;
+      }
+
+      // ---- history: buffers + charts (intents/history.md) --------------
+
+      // Rolling-buffer caps, named (not magic): 90 samples (~1.5 min at
+      // the default 1 s poll) for the charts, 30 for sparklines.
+      var CHART_CAP = 90;
+      var SPARKLINE_CAP = 30;
+
+      // Push one finite sample, evicting the oldest past the cap.
+      // Non-finite values are never stored.
+      function pushCapped(buffer, value, cap) {
+        if (typeof value === 'number' && Number.isFinite(value)) buffer.push(value);
+        while (buffer.length > cap) buffer.shift();
+        return buffer;
+      }
+
+      // Y-scale for a line chart: the series max defines the pixel
+      // mapping (v = 0 at the bottom, v = max at the top). An all-zero
+      // or empty series uses a fixed max of 1 so toY is defined and
+      // never NaN or a division by zero.
+      function yScale(series, height) {
+        var max = 0;
+        for (var i = 0; i < series.length; i++) {
+          var v = series[i];
+          if (typeof v === 'number' && Number.isFinite(v) && v > max) max = v;
+        }
+        if (!(max > 0)) max = 1;
+        return { max: max, toY: function (v) { return height - (v / max) * height; } };
+      }
+
+      // Session peak = max of the buffer; average = its mean.
+      // Unknown (empty buffer) -> null.
+      function seriesPeak(series) {
+        var peak = null;
+        for (var i = 0; i < series.length; i++) {
+          var v = series[i];
+          if (typeof v === 'number' && Number.isFinite(v) && (peak === null || v > peak)) peak = v;
+        }
+        return peak;
+      }
+
+      function seriesAvg(series) {
+        var sum = 0, n = 0;
+        for (var i = 0; i < series.length; i++) {
+          var v = series[i];
+          if (typeof v === 'number' && Number.isFinite(v)) { sum += v; n++; }
+        }
+        return n === 0 ? null : sum / n;
+      }
+
+      // The chart contract (intents/history.md): a series is mapped
+      // purely to 2D-context calls, so tests assert on the recorded
+      // calls (intents/architecture.md). clearRect always; an empty
+      // series draws nothing else; grid = 3 horizontal quarter-height
+      // lines; the data line is one point per finite sample, evenly
+      // spaced across the width, y from yScale, one final stroke.
+      function drawLineChart(ctx, series, width, height, grid) {
+        ctx.clearRect(0, 0, width, height);
+        var pts = [];
+        for (var i = 0; i < series.length; i++) {
+          var v = series[i];
+          if (typeof v === 'number' && Number.isFinite(v)) pts.push(v);
+        }
+        if (pts.length === 0) return;
+        if (grid) {
+          for (var k = 1; k < 4; k++) {
+            var gy = (height * k) / 4;
+            ctx.beginPath();
+            ctx.moveTo(0, gy);
+            ctx.lineTo(width, gy);
+            ctx.stroke();
+          }
+        }
+        var scale = yScale(pts, height);
+        ctx.beginPath();
+        for (var p = 0; p < pts.length; p++) {
+          var x = pts.length > 1 ? (p / (pts.length - 1)) * width : 0;
+          var y = scale.toY(pts[p]);
+          if (p === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
       }
 
       // Live rates of the currently active slots, in slot order.
@@ -474,6 +583,83 @@
         setText('slot-params-' + id, active ? (s.params || '') : '');
       }
 
+      // The two aggregate charts: buffer key -> DOM/canvas id suffix.
+      var CHART_DEFS = [
+        { key: 'genTps', dom: 'gen' },
+        { key: 'activeSlots', dom: 'slots' },
+      ];
+
+      var sparkRows = {}; // slot id -> sparkline row element
+
+      // The same id set as the slot grid (intents/slots.md): 0..
+      // total_slots-1 from /props plus ids observed in /slots.
+      function historySlotIds() {
+        var ids = [];
+        var total = state.identity ? state.identity.totalSlots : null;
+        if (typeof total === 'number' && total > 0) {
+          for (var i = 0; i < total; i++) ids.push(i);
+        }
+        for (var key in state.slots) {
+          var id = Number(key);
+          if (ids.indexOf(id) === -1) ids.push(id);
+        }
+        ids.sort(function (a, b) { return a - b; });
+        return ids;
+      }
+
+      // One sparkline row per known slot; empty buffers draw nothing
+      // (cleared canvas), never an error. Stale rows are removed.
+      function renderSparklines() {
+        var ids = historySlotIds();
+        for (var i = 0; i < ids.length; i++) {
+          var id = ids[i];
+          if (!sparkRows[id]) {
+            var row = document.createElement('div');
+            row.className = 'sparkline';
+            var label = document.createElement('span');
+            label.className = 'card-label';
+            label.textContent = 'slot ' + id;
+            var canvas = document.createElement('canvas');
+            canvas.id = 'spark-slot-' + id;
+            canvas.width = 140;
+            canvas.height = 28;
+            row.appendChild(label);
+            row.appendChild(canvas);
+            els.sparklineList.appendChild(row);
+            sparkRows[id] = row;
+          }
+          var buf = state.slots[id] ? state.slots[id].tpsHist : [];
+          var el = document.getElementById('spark-slot-' + id);
+          drawLineChart(el.getContext('2d'), buf, el.width, el.height, false);
+        }
+        for (var cid in sparkRows) {
+          if (ids.indexOf(Number(cid)) === -1) {
+            sparkRows[cid].remove();
+            delete sparkRows[cid];
+          }
+        }
+      }
+
+      // Render both aggregate charts (labels + canvas) and the
+      // per-slot sparklines from the current history buffers.
+      function renderHistory() {
+        for (var i = 0; i < CHART_DEFS.length; i++) {
+          var def = CHART_DEFS[i];
+          var series = state.history[def.key];
+          setText('chart-' + def.dom + '-current',
+            series.length ? formatValue(series[series.length - 1]) : '--');
+          var peak = seriesPeak(series);
+          setText('chart-' + def.dom + '-peak', peak === null ? '--' : formatValue(peak));
+          var avg = seriesAvg(series);
+          setText('chart-' + def.dom + '-avg', avg === null ? '--' : formatValue(avg));
+          var canvas = document.getElementById('chart-' + def.dom + '-canvas');
+          drawLineChart(canvas.getContext('2d'), series, canvas.width, canvas.height, true);
+        }
+        renderSparklines();
+      }
+
+      // ---- metrics rendering --------------------------------------------
+
       function renderMetrics(d) {
         renderGenTps(); // M3 supersession: sum of live slot rates, gauge fallback
         els.promptTps.textContent = formatValue(d.promptTps);
@@ -574,7 +760,9 @@
           var prev = state.slots[id] || {
             prevDecoded: null, prevTime: null, tps: null, active: false,
             startTime: null, progressPct: null, ctxPct: null, params: '',
+            tpsHist: [], // M4 sparkline buffer (intents/history.md)
           };
+          var wasActive = prev.active; // for the M4 sparkline reset
           // Idle slots carry only id/is_processing/speculative/n_ctx —
           // next_token exists only while a task runs.
           var active = raw.is_processing === true;
@@ -603,10 +791,32 @@
             prev.prevDecoded = null;
             prev.prevTime = null;
           }
+          // M4: the sparkline grows only while the slot is active with a
+          // known live rate; active -> idle resets it (intents/history.md).
+          if (active && tps !== null) pushCapped(prev.tpsHist, tps, SPARKLINE_CAP);
+          else if (!active && wasActive) prev.tpsHist = [];
           state.slots[id] = prev;
         }
         renderSlotGrid();
         renderGenTps(); // M3 supersession of the aggregate gen tok/s
+        sampleHistory(); // M4: one history point per successful poll
+        renderHistory();
+      }
+
+      // One history sample per successful /slots poll (intents/history.md):
+      // the aggregate gen tok/s (same value as the card; null is not
+      // pushed) and the active-slot count.
+      function sampleHistory() {
+        pushCapped(state.history.activeSlots, activeSlotCount(), CHART_CAP);
+        var gen = aggregateGenTps(activeSlotRates(), state.gaugeGenTps);
+        if (gen !== null) pushCapped(state.history.genTps, gen, CHART_CAP);
+      }
+
+      // Number of slots in the per-slot state map with active === true.
+      function activeSlotCount() {
+        var n = 0;
+        for (var id in state.slots) if (state.slots[id].active) n++;
+        return n;
       }
 
       function updateClock() {
@@ -652,6 +862,7 @@
       updateClock();
       renderStatus();
       renderIdentity();
+      renderHistory(); // empty charts + -- labels until first samples
       tickHealth();
       tickMetrics();
       tickSlots();
@@ -674,6 +885,14 @@
         slotProgressPct: slotProgressPct, // pure, for unit tests
         slotContextPct: slotContextPct, // pure, for unit tests
         aggregateGenTps: aggregateGenTps, // pure, for unit tests
+        CHART_CAP: CHART_CAP, // named cap (intents/history.md)
+        SPARKLINE_CAP: SPARKLINE_CAP, // named cap (intents/history.md)
+        pushCapped: pushCapped, // pure, for unit tests
+        yScale: yScale, // pure, for unit tests
+        seriesPeak: seriesPeak, // pure, for unit tests
+        seriesAvg: seriesAvg, // pure, for unit tests
+        drawLineChart: drawLineChart, // pure (data-driven), for unit tests
+        renderHistory: renderHistory,
         timers: timers,
         stop: stop,
       };

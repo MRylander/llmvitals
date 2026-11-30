@@ -26,6 +26,11 @@ intent: the file, and what it covers. Keep this index in sync with
   progress % and context usage %, per-request sampling params, the
   idle-shape guard, slot count from `/props.total_slots` (with IDLE
   placeholders), and error behavior.
+- [`intents/history.md`](intents/history.md) — the M4 history +
+  charts: rolling capped buffers (90 chart / 30 sparkline) for
+  aggregate gen tok/s and active-slot count, per-slot tok/s
+  sparklines, session peak/average semantics, and the data-driven
+  canvas chart contract (y-scale, gridlines, current-value labels).
 - [`intents/config.md`](intents/config.md) — URL-parameter configuration:
   `server` (default `http://localhost:8080`) and `poll` (default 1000 ms),
   with validation rules and fallbacks to defaults.

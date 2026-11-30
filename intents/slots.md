@@ -91,7 +91,6 @@ request log) build on the per-slot state map introduced here.
 
 ## Non-goals
 
-- No per-slot sparklines or aggregate charts yet (M4).
 - No completed-request log: the active→idle transition is captured in
   the state map but not rendered as a log entry (M5).
 - No queued/deferred per-slot detail beyond M2's `requests_deferred`

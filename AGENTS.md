@@ -100,7 +100,11 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   from `n_decoded` deltas, progress + context bars, per-request params,
   IDLE placeholders for slots missing from `/slots`; the aggregate gen
   tok/s card is superseded by the sum of live per-slot rates, see
-  `intents/slots.md`); charts and log land in later milestones.
+  `intents/slots.md`), and the M4 history section (see
+  `intents/history.md`): capped rolling buffers (90 chart / 30
+  sparkline) for aggregate gen tok/s and active-slot count, data-driven
+  canvas line charts with gridlines, current/peak/avg labels, and
+  per-slot tok/s sparklines; the request log lands in a later milestone.
 - `package.json` — scripts only: `test` (lint first, then
   `node --test test/`), `lint` (ESLint on the *extracted* page
   script), `mock-server` (standalone mock llama-server). No build
@@ -109,7 +113,8 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   milestone (`00-bootstrap.test.js` validates the harness and fixtures,
   `01-connectivity.test.js` the M1 connectivity behavior,
   `02-metrics.test.js` the M2 parser and metric cards,
-  `03-slots.test.js` the M3 slot grid). Page-created
+  `03-slots.test.js` the M3 slot grid,
+  `04-history.test.js` the M4 history buffers and charts). Page-created
   timers are unref'd so open jsdom windows can never block process
   exit, and the page exposes a `window.llmvitals` API (state, config,
   tick functions, `stop()`) so tests drive ticks without real timers.

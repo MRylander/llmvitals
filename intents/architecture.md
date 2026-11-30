@@ -14,7 +14,7 @@ must respect this intent.
 - The entire dashboard lives in **one file**: `index.html` — HTML + CSS +
   vanilla JS, no framework, no build step, no bundler, no transpilation.
   It is deployed to any static web host and runs in the user's browser.
-- `index.html` targets **~600–800 lines** total. If a feature would
+- `index.html` targets **~1200–1400 lines** total. If a feature would
   push it meaningfully over that budget, the intent must be revised
   first (e.g. a feature is dropped, moved to a later milestone, or the
   budget is explicitly raised) — never silently exceeded.
