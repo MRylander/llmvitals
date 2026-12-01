@@ -87,50 +87,15 @@ The dashboard itself is a single static file, `index.html` (HTML + CSS
 + vanilla JS, no build step — see `intents/architecture.md`); it is
 deployed as-is. Everything else is test tooling (devDependencies only):
 
-- `index.html` — the entire dashboard: one file, one inline
-  `<script>` block. Currently the M1 skeleton (see
-  `intents/connectivity.md`) plus the M2 server metric section (see
-  `intents/metrics.md`): status badge driven by `/health` polling,
-  identity line (model / build / total slots) from `/props` with a 60 s
-  hot-swap refresh, wall clock, `?server=` / `?poll=` / `?hw=`
-  URL-param config,
-  a server card grid (gen/prompt tok/s, busy slots + queued, totals
-  + tokens/min, decode calls) fed by a tolerant Prometheus parser and
-  counter-reset-safe delta math over `/metrics` polling, a slot
-  grid (one card per slot from `/slots`: GEN/IDLE state, live tok/s
-  from `n_decoded` deltas, progress + context bars, per-request params,
-  IDLE placeholders for slots missing from `/slots`; the aggregate gen
-  tok/s card is superseded by the sum of live per-slot rates, see
-  `intents/slots.md`), the M4 history section (see
-  `intents/history.md`): capped rolling buffers (90 chart / 30
-  sparkline) for aggregate gen tok/s and active-slot count, data-driven
-  canvas line charts with gridlines, current/peak/avg labels, and
-  per-slot tok/s sparklines, the M5 request log + composites (see
-  `intents/request-log.md` and `intents/metrics.md`): a completed-
-  request table (time, slot, tokens, duration, avg gen speed, prompt
-  speed) driven by active→idle slot transitions with last-20
-  retention and newest-first rows, plus server cards for the KV-cache
-  prompt hit rate and all-time average gen/prompt tok/s computed from
-  the cumulative counters, and the M6 hardware section (see
-  `intents/hardware.md`): GPU/CPU/RAM/disk cards with sparklines fed by
-  a 2 s → 5 s `/hw` poll (null → `--`), an auto-hide detection state
-  machine with `localStorage` persistence, and an always-visible
-  "not detected" pill with a placeholder download pointer, the M7
-  speculative-decoding section (see `intents/speculative.md`): visible
-  only when the spec counters are non-zero, with acceptance rate, mean
-  acceptance length, and per-position values, gen-tok/s threshold
-  colors (> 40 green / > 15 amber / else red), a responsive single-
-  column breakpoint, and the in-page settings bar (server/hw/poll/theme,
-  `localStorage` persistence, see `intents/config.md`), plus the M8 theme
-  system (see `intents/theme.md`): four theme options (`system`
-  default — follows the OS light/dark preference, undetectable →
-  `dark`; `dark`, `light`, `mainframe` tech) applied as a `data-theme`
-  attribute
-  with CSS custom-property tokens (colors, surfaces, chart line/grid
-  colors, radii, background image), chosen via the settings-bar theme
-  select (apply immediately + persist) or `?theme=` with the config
-  precedence, and theme-aware chart/sparkline stroke colors re-drawn on
-  theme change.
+- `index.html` — the entire dashboard in a single static file (HTML +
+  CSS + vanilla JS, one inline `<script>` block, no build step; see
+  `intents/architecture.md`), deployed as-is. Its current sections —
+  connectivity (status badge, identity line, wall clock), server
+  metrics, slot grid, history charts, request log, hardware cards,
+  speculative decoding, the settings bar, and the theme system — are
+  each specified by their own intent file; see `INTENTS.md` for the
+  index and `intents/` for the details. Keep this bullet a short
+  orientation only: section behavior belongs in the intents, not here.
 - `package.json` — scripts only: `test` (lint first, then
   `node --test test/`), `lint` (ESLint on the *extracted* page
   script), `mock-server` (standalone mock llama-server). No build
