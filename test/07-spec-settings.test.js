@@ -25,7 +25,7 @@ const HW_BASE = 'http://localhost:8083';
 const METRICS_URL = `${BASE}/metrics`;
 const CONFIG_KEY = 'llmvitals.config';
 
-const DEFAULT_CONFIG = { server: BASE, hw: HW_BASE, pollMs: 1000 };
+const DEFAULT_CONFIG = { server: BASE, hw: HW_BASE, pollMs: 1000, theme: 'system' };
 
 const textResponse = (body, status = 200) => ({
   status,
@@ -385,7 +385,12 @@ test('load: invalid stored values fall through to the default; corrupted JSON is
       storage: { [CONFIG_KEY]: storedValue },
     }, async (page) => {
       assert.deepEqual(
-        { server: page.window.llmvitals.config.server, hw: page.window.llmvitals.config.hw, pollMs: page.window.llmvitals.config.pollMs },
+        {
+          server: page.window.llmvitals.config.server,
+          hw: page.window.llmvitals.config.hw,
+          pollMs: page.window.llmvitals.config.pollMs,
+          theme: page.window.llmvitals.config.theme,
+        },
         expected,
         `stored ${storedValue} -> defaults`
       );
@@ -414,6 +419,20 @@ test('layout: a single-column @media breakpoint exists in the stylesheet', async
     html,
     /@media\s*\(\s*max-width:\s*719px\s*\)\s*\{[\s\S]*?grid-template-columns:\s*1fr/,
     'a max-width breakpoint collapses the card grid to a single column'
+  );
+});
+
+test('layout: the history charts get a two-column grid and fit their cards', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.match(
+    html,
+    /\.charts\s*\{\s*grid-template-columns:\s*1fr\s+1fr/,
+    'the chart grid is two equal columns, not the generic card grid'
+  );
+  assert.match(
+    html,
+    /\.chart-card canvas\s*\{[^}]*width:\s*100%/,
+    'chart canvases scale to their card width instead of overflowing it'
   );
 });
 // NOTE: no line-count assertion here — the architecture line budget

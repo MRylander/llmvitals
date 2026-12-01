@@ -88,6 +88,10 @@ function readPageScript(indexPath = DEFAULT_INDEX) {
  * @param {object} [options.storage] entries to pre-set on
  *   window.localStorage (key -> value string) before the page script
  *   runs — for testing fresh loads with persisted state
+ * @param {function} [options.matchMedia] `window.matchMedia`
+ *   implementation installed before the page script runs — jsdom has
+ *   none, so tests of the `system` theme (intents/theme.md) inject a
+ *   stub here; without one the page sees an undetectable preference
  * @param {string} [options.extraScript] extra script to run after the page script
  * @returns {{
  *   window: object, document: object, title: string,
@@ -154,6 +158,12 @@ function createPage(options = {}) {
     for (const [key, value] of Object.entries(options.storage)) {
       window.localStorage.setItem(key, value);
     }
+  }
+
+  // --- matchMedia stub (jsdom has none; the 'system' theme tests
+  // inject one — intents/theme.md, intents/architecture.md) ----------
+  if (typeof options.matchMedia === 'function') {
+    window.matchMedia = options.matchMedia;
   }
 
   // --- fetch stub: map of URL -> handler(url) -> Response|Promise -------

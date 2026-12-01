@@ -14,7 +14,7 @@ must respect this intent.
 - The entire dashboard lives in **one file**: `index.html` — HTML + CSS +
   vanilla JS, no framework, no build step, no bundler, no transpilation.
   It is deployed to any static web host and runs in the user's browser.
-- `index.html` targets **~1600–1800 lines** total. If a feature would
+- `index.html` targets **~1600–1850 lines** total. If a feature would
   push it meaningfully over that budget, the intent must be revised
   first (e.g. a feature is dropped, moved to a later milestone, or the
   budget is explicitly raised) — never silently exceeded.
@@ -31,6 +31,18 @@ must respect this intent.
 - `index.html` contains a `<main>` element and a single inline
   `<script>` block that holds all page JavaScript. Tests and the linter
   operate on the *extracted* script content, not the HTML.
+
+### Layout
+
+- Metric/slot/hardware cards sit in a shared auto-fill card grid
+  (`repeat(auto-fill, minmax(150px, 1fr))`). At 719px and below (the
+  `max-width: 719px` media query) every card grid collapses to a single
+  column and the settings inputs go full width.
+- The history section's two aggregate charts use their own two-column
+  grid (`.charts`: `1fr 1fr`) instead of the generic card grid, and the
+  chart canvases are sized to fit their cards at any width (`width: 100%`
+  with the aspect ratio preserved) — a chart must never overflow its
+  card.
 
 ### Testability rules
 
@@ -60,6 +72,12 @@ possible:
   scripts run; chart tests assert on the recorded draw calls instead of
   pixels. Page code must not depend on canvas-specific capabilities
   (e.g. it must not call `getContext("2d")` and use WebGL features).
+- **Stubbed matchMedia.** jsdom has no `window.matchMedia`; the page
+  helper accepts a test-provided stub installed before the page script
+  runs (like the fetch stub) so the `system` theme's preference
+  resolution and live-follow can be tested (see `intents/theme.md`).
+  Page code must treat a missing `matchMedia` as "undetectable"
+  (fall back to `dark`), never as an error.
 - **Errors are not swallowed.** The page harness must surface
   uncaught page-script errors and rejected page promises as test
   failures. Tests that stub `fetch` to reject must observe the failure.

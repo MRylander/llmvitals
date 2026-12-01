@@ -120,8 +120,17 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   only when the spec counters are non-zero, with acceptance rate, mean
   acceptance length, and per-position values, gen-tok/s threshold
   colors (> 40 green / > 15 amber / else red), a responsive single-
-  column breakpoint, and the in-page settings bar (server/hw/poll,
-  `localStorage` persistence, see `intents/config.md`).
+  column breakpoint, and the in-page settings bar (server/hw/poll/theme,
+  `localStorage` persistence, see `intents/config.md`), plus the M8 theme
+  system (see `intents/theme.md`): four theme options (`system`
+  default — follows the OS light/dark preference, undetectable →
+  `dark`; `dark`, `light`, `mainframe` tech) applied as a `data-theme`
+  attribute
+  with CSS custom-property tokens (colors, surfaces, chart line/grid
+  colors, radii, background image), chosen via the settings-bar theme
+  select (apply immediately + persist) or `?theme=` with the config
+  precedence, and theme-aware chart/sparkline stroke colors re-drawn on
+  theme change.
 - `package.json` — scripts only: `test` (lint first, then
   `node --test test/`), `lint` (ESLint on the *extracted* page
   script), `mock-server` (standalone mock llama-server). No build
@@ -135,14 +144,20 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   `05-request-log.test.js` the M5 request log and composites,
   `06-hardware.test.js` the M6 hardware cards and detection,
   `07-spec-settings.test.js` the M7 speculative stats, threshold
-  colors, settings bar, and config precedence). Page-created
+  colors, settings bar, and config precedence,
+  `08-theme.test.js` the M8 theme system: the four options (three token
+  sets + `system` resolution and live follow), default + `?theme=` +
+  `localStorage` precedence, the settings-bar select (apply immediately
+  + persist, invalid values ignored), and theme-aware chart line/grid
+  stroke colors). Page-created
   timers are unref'd so open jsdom windows can never block process
   exit, and the page exposes a `window.llmvitals` API (state, config,
   tick functions, `stop()`) so tests drive ticks without real timers.
   `test/helpers/page.js` loads the real `index.html`, installs a fetch
-  stub (map of URL → canned response/rejection) and a recording canvas
-  2D-context stub before the page script runs, and captures page
-  errors (never swallows them). `test/helpers/mock-llama-server.js`
+  stub (map of URL → canned response/rejection), a recording canvas
+  2D-context stub, and an optional `matchMedia` stub (jsdom has none;
+  used by the `system`-theme tests) before the page script runs, and
+  captures page errors (never swallows them). `test/helpers/mock-llama-server.js`
   serves canned,
   contract-shaped `/health`, `/props`, `/metrics`, `/slots` responses
   (plus an additive `/hw` hardware-monitor contract route, see
@@ -157,3 +172,7 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   `GEMINI.md` — thin pointer files that direct other coding tools to this
   file; never duplicate this file's content there.
 - `LICENSE` — Apache-2.0.
+- `.gitignore` — ignores `.vscode/`, `node_modules/`, and
+  `local-planning/` (private planning docs, intentionally kept out of
+  the repo). The `local-planning/` entry must not be removed — it is
+  what keeps the planning docs untracked.

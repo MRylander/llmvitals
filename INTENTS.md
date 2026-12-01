@@ -32,7 +32,7 @@ intent: the file, and what it covers. Keep this index in sync with
   charts: rolling capped buffers (90 chart / 30 sparkline) for
   aggregate gen tok/s and active-slot count, per-slot tok/s
   sparklines, session peak/average semantics, and the data-driven
-  canvas chart contract (y-scale, gridlines, current-value labels).
+  canvas chart contract (y-scale, gridlines, labeled current/peak/avg).
 - [`intents/request-log.md`](intents/request-log.md) — the M5
   completed-request log: active→idle transition detection, entry
   fields and the start/first-decoded/completion timing model (gen vs
@@ -51,6 +51,13 @@ intent: the file, and what it covers. Keep this index in sync with
   render `--`), per-position values only when present, and the gen
   tok/s threshold colors (> 40 green, > 15 amber, else red).
 - [`intents/config.md`](intents/config.md) — configuration: URL params
-  (`server`, `hw`, `poll`) and the M7 in-page settings bar (validate +
-  apply immediately + persist to `localStorage`), with validation rules
-  and the full precedence URL param > `localStorage` > default.
+  (`server`, `hw`, `poll`, `theme`) and the M7 in-page settings bar
+  (validate + apply immediately + persist to `localStorage`), with
+  validation rules and the full precedence URL param > `localStorage` >
+  default.
+- [`intents/theme.md`](intents/theme.md) — the visual themes (`system`
+  default, follows the OS light/dark preference with `dark` as the
+  undetectable fallback; `dark`, `light`, `mainframe` tech): applied as
+  a `data-theme` attribute with CSS custom-property tokens, chosen via
+  the settings-bar select (apply immediately + persist) or `?theme=`
+  with config precedence, and theme-aware chart line/grid colors.

@@ -75,10 +75,13 @@ Later milestones (M6 hardware sparklines) reuse the same chart contract.
 ### Labels
 
 - Each aggregate chart shows a **current-value label** (the newest
-  sample), plus **peak** and **average** labels. All three render
-  `--` when the buffer is empty or the value is unknown — never
-  `NaN`, `0`, or stale text. Known values are rendered with the page's
-  usual value formatting (intents/metrics.md).
+  sample, inline in the chart title), plus **peak** and **average**.
+  Peak and average are rendered with an inline label — `peak: 45.2`,
+  `avg: 38.7` — so every number on the card states what it is. All
+  three render `--` when the buffer is empty or the value is unknown —
+  never `NaN`, `0`, or stale text — with the `peak:` / `avg:` labels
+  still visible in that state (`peak: --`). Known values are rendered
+  with the page's usual value formatting (intents/metrics.md).
 - Sparklines carry no labels; the slot card above them already shows
   the live rate.
 

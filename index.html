@@ -5,18 +5,85 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>llmvitals</title>
   <style>
+    /* ---- theme tokens (intents/theme.md) ------------------------------
+       The base :root block IS the dark theme (the default); light and
+       mainframe override the tokens. Component CSS only references
+       tokens — never raw colors. */
     :root {
-      --bg: #0d1117;
-      --fg: #e6edf3;
-      --muted: #8b949e;
-      --online: #3fb950;
-      --offline: #f85149;
-      --border: #21262d;
+      --bg: #0b1020;
+      --fg: #eef1ff;
+      --muted: #8a93b8;
+      --border: #262e4d;
+      --online: #2dd4bf;
+      --offline: #fb7185;
+      --amber: #fbbf24;
+      --card: #141b38;
+      --card-shadow: none;
+      --input-bg: #0d1326;
+      --btn: rgba(56, 189, 248, 0.14);
+      --btn-fg: #bae6fd;
+      --chart-line: #38bdf8;
+      --chart-grid: #262e4d;
+      --radius: 12px;
+      --bg-image: radial-gradient(620px 320px at 12% -5%, rgba(45, 212, 191, 0.13), transparent 70%),
+                  radial-gradient(700px 360px at 88% 5%, rgba(167, 139, 250, 0.14), transparent 70%),
+                  radial-gradient(520px 320px at 45% 108%, rgba(244, 114, 182, 0.09), transparent 70%),
+                  repeating-linear-gradient(0deg, rgba(129, 140, 248, 0.05) 0 1px, transparent 1px 32px),
+                  repeating-linear-gradient(90deg, rgba(129, 140, 248, 0.05) 0 1px, transparent 1px 32px);
+      --title-gradient: linear-gradient(90deg, #38bdf8, #c084fc);
+      --online-glow: 0 0 14px rgba(45, 212, 191, 0.35);
+      --value-glow: 0 0 20px rgba(56, 189, 248, 0.18);
+    }
+    :root[data-theme='light'] {
+      --bg: #f4f5fb;
+      --fg: #171a2b;
+      --muted: #5d6480;
+      --border: #dfe2f0;
+      --online: #059669;
+      --offline: #e11d48;
+      --amber: #b45309;
+      --card: rgba(255, 255, 255, 0.75);
+      --card-shadow: 0 2px 10px rgba(79, 70, 229, 0.07);
+      --input-bg: #ffffff;
+      --btn: #4f46e5;
+      --btn-fg: #ffffff;
+      --chart-line: #4f46e5;
+      --chart-grid: #dfe2f0;
+      --radius: 12px;
+      --bg-image: radial-gradient(640px 320px at 20% -10%, rgba(79, 70, 229, 0.08), transparent 70%),
+                  radial-gradient(640px 320px at 85% 0%, rgba(14, 165, 233, 0.08), transparent 70%),
+                  repeating-linear-gradient(0deg, rgba(79, 70, 229, 0.05) 0 1px, transparent 1px 32px),
+                  repeating-linear-gradient(90deg, rgba(79, 70, 229, 0.05) 0 1px, transparent 1px 32px);
+      --title-gradient: linear-gradient(90deg, #4f46e5, #0ea5e9);
+      --online-glow: none;
+      --value-glow: none;
+    }
+    :root[data-theme='mainframe'] {
+      --bg: #101316;
+      --fg: #e6e9e4;
+      --muted: #8a9490;
+      --border: #272e30;
+      --online: #a3e635;
+      --offline: #f87171;
+      --amber: #fbbf24;
+      --card: #161b1e;
+      --card-shadow: none;
+      --input-bg: #0c0f11;
+      --btn: #a3e635;
+      --btn-fg: #101316;
+      --chart-line: #a3e635;
+      --chart-grid: #272e30;
+      --radius: 4px;
+      --bg-image: repeating-linear-gradient(0deg, rgba(163, 230, 53, 0.04) 0 1px, transparent 1px 32px),
+                  repeating-linear-gradient(90deg, rgba(163, 230, 53, 0.04) 0 1px, transparent 1px 32px);
+      --online-glow: none;
+      --value-glow: none;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      background: var(--bg);
+      background-color: var(--bg);
+      background-image: var(--bg-image);
       color: var(--fg);
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     }
@@ -28,6 +95,15 @@
       flex-wrap: wrap;
     }
     .topbar h1 { font-size: 1.25rem; margin: 0; }
+    /* Gradient title: the two themes that carry a --title-gradient
+       (intents/theme.md "Theme-specific presentation"). */
+    :root[data-theme='dark'] .topbar h1,
+    :root[data-theme='light'] .topbar h1 {
+      background: var(--title-gradient);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
     .badge {
       display: inline-block;
       padding: 0.1rem 0.6rem;
@@ -36,7 +112,7 @@
       border: 1px solid var(--border);
       color: var(--muted);
     }
-    .badge.online { color: var(--online); border-color: var(--online); }
+    .badge.online { color: var(--online); border-color: var(--online); box-shadow: var(--online-glow); }
     .badge.offline { color: var(--offline); border-color: var(--offline); }
     #hw-download {
       padding: 0.1rem 0.6rem;
@@ -78,8 +154,10 @@
     }
     .card {
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: var(--radius);
       padding: 0.5rem 0.75rem;
+      background: var(--card);
+      box-shadow: var(--card-shadow);
     }
     .card-label {
       color: var(--muted);
@@ -92,6 +170,7 @@
       font-weight: 600;
       font-variant-numeric: tabular-nums;
       margin-top: 0.15rem;
+      text-shadow: var(--value-glow);
     }
     .card-sub {
       color: var(--muted);
@@ -108,11 +187,16 @@
       overflow: hidden;
     }
     .bar-fill { height: 100%; background: var(--online); width: 0; }
-    .chart-card canvas { display: block; margin-top: 0.4rem; background: var(--bg); }
+    .chart-card canvas {
+      display: block;
+      margin-top: 0.4rem;
+      width: 100%;
+      height: auto;
+    }
     .chart-card .card-label span { color: var(--fg); font-size: 0.9rem; }
     .sparkline { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.35rem; }
     .sparkline .card-label { min-width: 3.2rem; }
-    .sparkline canvas { display: block; background: var(--bg); }
+    .sparkline canvas { display: block; }
     .request-log { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
     .request-log th, .request-log td {
       padding: 0.25rem 0.5rem;
@@ -134,11 +218,11 @@
       align-items: center;
       margin-top: 0.5rem;
     }
-    .settings input {
-      background: var(--bg);
+    .settings input, .settings select {
+      background: var(--input-bg);
       border: 1px solid var(--border);
       color: var(--fg);
-      border-radius: 6px;
+      border-radius: calc(var(--radius) - 2px);
       padding: 0.25rem 0.5rem;
       font-size: 0.8rem;
       font-family: inherit;
@@ -147,18 +231,29 @@
     .settings .hw { flex: 1 1 200px; min-width: 160px; }
     .settings .poll { width: 90px; }
     .settings button {
-      background: var(--border);
-      color: var(--fg);
+      background: var(--btn);
+      color: var(--btn-fg);
       border: none;
-      border-radius: 6px;
+      border-radius: calc(var(--radius) - 2px);
       padding: 0.3rem 0.75rem;
       font-size: 0.8rem;
       cursor: pointer;
     }
     .gen-tps-green { color: var(--online); }
-    .gen-tps-amber { color: #d29922; }
+    .gen-tps-amber { color: var(--amber); }
+    /* Mainframe-specific presentation (intents/theme.md): mono numerals
+       and wider section letter-spacing. */
+    :root[data-theme='mainframe'] .card-value {
+      font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    }
+    :root[data-theme='mainframe'] h2 { letter-spacing: 0.16em; }
     .gen-tps-red { color: var(--offline); }
     .spec-per-pos { margin-top: 0.5rem; }
+    /* The history charts get their own grid (intents/architecture.md
+       "Layout"): two equal columns — the generic card grid would cramp
+       the chart canvases. Kept before the media query so the single-
+       column collapse still wins on small screens. */
+    .charts { grid-template-columns: 1fr 1fr; }
     @media (max-width: 719px) {
       .cards { grid-template-columns: 1fr; }
       .settings .server, .settings .hw { flex-basis: 100%; }
@@ -181,6 +276,13 @@
       <input class="hw" id="settings-hw" type="text" spellcheck="false" autocomplete="off">
       <label class="card-label" for="settings-poll">poll (ms)</label>
       <input class="poll" id="settings-poll" type="text" inputmode="numeric" spellcheck="false" autocomplete="off">
+      <label class="card-label" for="settings-theme">theme</label>
+      <select id="settings-theme" class="theme">
+        <option value="dark">dark</option>
+        <option value="light">light</option>
+        <option value="mainframe">mainframe</option>
+        <option value="system">system</option>
+      </select>
       <button id="settings-save" type="button">save</button>
     </section>
     <section class="identity" aria-label="server identity">
@@ -241,14 +343,14 @@
       <div class="cards charts">
         <div class="card chart-card">
           <div class="card-label">gen tok/s <span id="chart-gen-current">--</span></div>
-          <div class="card-sub" id="chart-gen-peak">--</div>
-          <div class="card-sub" id="chart-gen-avg">--</div>
+          <div class="card-sub" id="chart-gen-peak">peak: --</div>
+          <div class="card-sub" id="chart-gen-avg">avg: --</div>
           <canvas id="chart-gen-canvas" width="520" height="90"></canvas>
         </div>
         <div class="card chart-card">
           <div class="card-label">active slots <span id="chart-slots-current">--</span></div>
-          <div class="card-sub" id="chart-slots-peak">--</div>
-          <div class="card-sub" id="chart-slots-avg">--</div>
+          <div class="card-sub" id="chart-slots-peak">peak: --</div>
+          <div class="card-sub" id="chart-slots-avg">avg: --</div>
           <canvas id="chart-slots-canvas" width="520" height="90"></canvas>
         </div>
       </div>
@@ -317,7 +419,31 @@
         hw: 'http://localhost:8083', // M6 hardware monitor (intents/config.md)
         pollMs: 1000,
         propsRefreshMs: 60000,
+        theme: 'system', // theme (intents/theme.md)
       };
+
+      // Theme (intents/theme.md): the valid theme names. 'system' is a
+      // config-level choice resolved to a concrete theme at apply time.
+      var THEMES = ['dark', 'light', 'mainframe', 'system'];
+
+      // Pure validator: exactly one of the theme names, else null.
+      function parseTheme(raw) {
+        return typeof raw === 'string' && THEMES.indexOf(raw) !== -1 ? raw : null;
+      }
+
+      // Pure (intents/theme.md): resolve the 'system' choice to a
+      // concrete theme from the OS light/dark preference — dark ->
+      // dark, light -> light; undetectable (no matchMedia, or neither
+      // preference matches) -> dark.
+      function resolveSystemTheme(win) {
+        try {
+          if (typeof win.matchMedia === 'function') {
+            if (win.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+            if (win.matchMedia('(prefers-color-scheme: light)').matches) return 'light';
+          }
+        } catch { /* treat as undetectable -> fall through */ }
+        return 'dark';
+      }
 
       function normalizeServer(raw) {
         var u;
@@ -369,6 +495,7 @@
           server: pick(urlValues.server, storedValues.server, normalizeServer) || defaults.server,
           hw: pick(urlValues.hw, storedValues.hw, normalizeServer) || defaults.hw,
           pollMs: pick(urlValues.pollMs, storedValues.pollMs, parsePollMs) || defaults.pollMs,
+          theme: pick(urlValues.theme, storedValues.theme, parseTheme) || defaults.theme,
           propsRefreshMs: defaults.propsRefreshMs,
         };
       }
@@ -376,7 +503,10 @@
       function readConfig(win) {
         var params = new URLSearchParams(win.location.search);
         return resolveConfig(
-          { server: params.get('server'), hw: params.get('hw'), pollMs: params.get('poll') },
+          {
+            server: params.get('server'), hw: params.get('hw'),
+            pollMs: params.get('poll'), theme: params.get('theme'),
+          },
           readStoredConfig(win),
           DEFAULTS
         );
@@ -786,7 +916,10 @@
           if (typeof v === 'number' && Number.isFinite(v)) pts.push(v);
         }
         if (pts.length === 0) return;
+        // Theme-aware colors (intents/theme.md): read from the computed
+        // style at draw time so a theme change re-colors the next draw.
         if (grid) {
+          ctx.strokeStyle = cssVar('--chart-grid', '#21262d');
           for (var k = 1; k < 4; k++) {
             var gy = (height * k) / 4;
             ctx.beginPath();
@@ -795,6 +928,7 @@
             ctx.stroke();
           }
         }
+        ctx.strokeStyle = cssVar('--chart-line', '#8b949e');
         var scale = yScale(pts, height);
         ctx.beginPath();
         for (var p = 0; p < pts.length; p++) {
@@ -803,6 +937,19 @@
           if (p === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         }
         ctx.stroke();
+      }
+
+      // Read a CSS custom property from the page's :root, trimmed, with
+      // a fallback for an empty or missing value. Wrapped in try/catch
+      // like the rest of the page: a missing window degrades to the
+      // fallback, never an error (intents/theme.md).
+      function cssVar(name, fallback) {
+        var v = '';
+        try {
+          v = getComputedStyle(document.documentElement)
+            .getPropertyValue(name).trim();
+        } catch { /* no window/document */ }
+        return v || fallback;
       }
 
       // Live rates of the currently active slots, in slot order.
@@ -1007,9 +1154,9 @@
           setText('chart-' + def.dom + '-current',
             series.length ? formatValue(series[series.length - 1]) : '--');
           var peak = seriesPeak(series);
-          setText('chart-' + def.dom + '-peak', peak === null ? '--' : formatValue(peak));
+          setText('chart-' + def.dom + '-peak', peak === null ? 'peak: --' : 'peak: ' + formatValue(peak));
           var avg = seriesAvg(series);
-          setText('chart-' + def.dom + '-avg', avg === null ? '--' : formatValue(avg));
+          setText('chart-' + def.dom + '-avg', avg === null ? 'avg: --' : 'avg: ' + formatValue(avg));
           var canvas = document.getElementById('chart-' + def.dom + '-canvas');
           drawLineChart(canvas.getContext('2d'), series, canvas.width, canvas.height, true);
         }
@@ -1522,8 +1669,49 @@
         server: document.getElementById('settings-server'),
         hw: document.getElementById('settings-hw'),
         poll: document.getElementById('settings-poll'),
+        theme: document.getElementById('settings-theme'),
         save: document.getElementById('settings-save'),
       };
+
+      // Apply the theme (intents/theme.md): set the data-theme attribute
+      // on <html> and re-draw the charts so their line/grid colors follow
+      // the theme.
+      function applyTheme(name) {
+        document.documentElement.setAttribute('data-theme', name);
+        renderHistory();
+        renderHardware();
+      }
+
+      // Apply the configured theme (intents/theme.md): 'system' resolves
+      // to a concrete theme first; the data-theme attribute is always a
+      // concrete theme name, never 'system'.
+      function applyConfiguredTheme() {
+        applyTheme(config.theme === 'system' ? resolveSystemTheme(window) : config.theme);
+      }
+
+      // Follow the OS preference while the theme setting is 'system'
+      // (intents/theme.md): re-apply the resolved theme when the
+      // preference changes; a concrete theme detaches the listeners.
+      var systemMedia = []; // {mql, handler} pairs while following
+      function followSystem(on) {
+        for (var i = 0; i < systemMedia.length; i++) {
+          if (typeof systemMedia[i].mql.removeEventListener === 'function') {
+            systemMedia[i].mql.removeEventListener('change', systemMedia[i].handler);
+          }
+        }
+        systemMedia = [];
+        if (!on || typeof window.matchMedia !== 'function') return;
+        var handler = function () {
+          if (config.theme === 'system') applyConfiguredTheme();
+        };
+        var queries = ['(prefers-color-scheme: dark)', '(prefers-color-scheme: light)'];
+        for (var q = 0; q < queries.length; q++) {
+          var mql = window.matchMedia(queries[q]);
+          if (typeof mql.addEventListener !== 'function') continue;
+          systemMedia.push({ mql: mql, handler: handler });
+          mql.addEventListener('change', handler);
+        }
+      }
 
       // Re-create the health/metrics/slots intervals at config.pollMs,
       // updating their registered entries in place.
@@ -1543,6 +1731,17 @@
         settingsEls.server.value = config.server;
         settingsEls.hw.value = config.hw;
         settingsEls.poll.value = String(config.pollMs);
+        settingsEls.theme.value = config.theme;
+      }
+
+      // Persist the full resulting configuration (intents/config.md).
+      function persistConfig() {
+        storageSet(CONFIG_STORAGE_KEY, JSON.stringify({
+          server: config.server,
+          hw: config.hw,
+          pollMs: config.pollMs,
+          theme: config.theme,
+        }));
       }
 
       // On save: validate each input with the config rules; a valid
@@ -1559,20 +1758,36 @@
         if (poll !== null) config.pollMs = poll;
         renderSettingsInputs();
         if (poll !== null) restartPollTimers();
-        storageSet(CONFIG_STORAGE_KEY, JSON.stringify({
-          server: config.server,
-          hw: config.hw,
-          pollMs: config.pollMs,
-        }));
+        persistConfig();
       }
       settingsEls.save.addEventListener('click', saveSettings);
+
+      // Theme select (intents/theme.md): validate + apply immediately +
+      // persist on change (no save click needed). An invalid (tampered)
+      // value keeps the current theme and resets the select to it.
+      function applyThemeSetting() {
+        var t = parseTheme(settingsEls.theme.value);
+        if (t === null) {
+          settingsEls.theme.value = config.theme;
+          return;
+        }
+        config.theme = t;
+        applyConfiguredTheme();
+        followSystem(t === 'system');
+        persistConfig();
+      }
+      settingsEls.theme.addEventListener('change', applyThemeSetting);
+
       renderSettingsInputs();
 
       // ---- start ---------------------------------------------------------
       updateClock();
       renderStatus();
       renderIdentity();
-      renderHistory(); // empty charts + -- labels until first samples
+      // Theme attribute (resolving 'system') + empty charts/-- labels
+      // until first samples (intents/theme.md).
+      applyConfiguredTheme();
+      followSystem(config.theme === 'system');
       tickHealth();
       tickMetrics();
       tickSlots();
@@ -1623,6 +1838,11 @@
         resolveConfig: resolveConfig, // pure, for unit tests
         parsePollMs: parsePollMs, // pure, for unit tests
         saveSettings: saveSettings,
+        // Theme (intents/theme.md)
+        THEMES: THEMES,
+        parseTheme: parseTheme, // pure, for unit tests
+        resolveSystemTheme: resolveSystemTheme, // pure, for unit tests
+        applyTheme: applyTheme,
         renderSpec: renderSpec,
         timers: timers,
         stop: stop,

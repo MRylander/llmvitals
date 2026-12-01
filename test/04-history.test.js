@@ -220,11 +220,11 @@ test('labels: a series of [10, 20, 30] renders peak 30 and average 20 (and curre
     llmvitals.state.history.activeSlots = [1, 2];
     llmvitals.renderHistory();
 
-    assert.equal(card(page, 'chart-gen-peak'), '30', 'peak = max of the buffer');
-    assert.equal(card(page, 'chart-gen-avg'), '20', 'average = mean of the buffer');
+    assert.equal(card(page, 'chart-gen-peak'), 'peak: 30', 'peak = max of the buffer, labeled');
+    assert.equal(card(page, 'chart-gen-avg'), 'avg: 20', 'average = mean of the buffer, labeled');
     assert.equal(card(page, 'chart-gen-current'), '30', 'current = newest sample');
-    assert.equal(card(page, 'chart-slots-peak'), '2', 'per-chart peak on the slot count chart');
-    assert.equal(card(page, 'chart-slots-avg'), '1.5', 'per-chart average on the slot count chart');
+    assert.equal(card(page, 'chart-slots-peak'), 'peak: 2', 'per-chart peak on the slot count chart, labeled');
+    assert.equal(card(page, 'chart-slots-avg'), 'avg: 1.5', 'per-chart average on the slot count chart, labeled');
     assert.equal(page.errors.length, 0, `page errors: ${page.errors}`);
   });
 });
@@ -236,7 +236,9 @@ test('labels: an empty buffer renders -- for current, peak, and average, and str
 
     for (const dom of ['gen', 'slots']) {
       for (const kind of ['current', 'peak', 'avg']) {
-        assert.equal(card(page, `chart-${dom}-${kind}`), '--', `${dom}/${kind} is -- when empty`);
+        const expected = kind === 'current' ? '--' : `${kind}: --`;
+        assert.equal(card(page, `chart-${dom}-${kind}`), expected,
+          `${dom}/${kind} keeps its label and renders -- when empty`);
       }
     }
     const genCtx = page.document.getElementById('chart-gen-canvas').getContext('2d');
