@@ -409,14 +409,14 @@
     </section>
   </main>
   <script>
-    // llmvitals page script — M1–M7 (see intents/, one file per area).
+    // llmvitals page script (see intents/, one file per area).
     (function () {
       'use strict';
 
       // ---- config (intents/config.md) ----------------------------------
       var DEFAULTS = {
         server: 'http://localhost:8080',
-        hw: 'http://localhost:8083', // M6 hardware monitor (intents/config.md)
+        hw: 'http://localhost:8083', // hardware monitor (intents/config.md)
         pollMs: 1000,
         propsRefreshMs: 60000,
         theme: 'system', // theme (intents/theme.md)
@@ -457,7 +457,7 @@
         return u.origin + path;
       }
 
-      // M7 (intents/config.md): the settings-bar persistence key.
+      // (intents/config.md): the settings-bar persistence key.
       var CONFIG_STORAGE_KEY = 'llmvitals.config';
 
       function parsePollMs(raw) {
@@ -466,7 +466,7 @@
         return (Number.isFinite(n) && n > 0) ? n : null;
       }
 
-      // Stored config (M7): a JSON object under CONFIG_STORAGE_KEY. A
+      // Stored config: a JSON object under CONFIG_STORAGE_KEY. A
       // corrupted or non-object value is treated as absent, and a
       // storage that throws degrades to non-persistent, never an error.
       function readStoredConfig(win) {
@@ -523,19 +523,19 @@
         gaugeGenTps: null, // last predicted_tokens_seconds gauge value
         // per-slot map keyed by slot id (intents/slots.md; 04/05 build on it):
         // {prevDecoded, prevTime, tps, active, startTime, progressPct, ctxPct, params,
-        //  tpsHist} — tpsHist is the M4 sparkline buffer (intents/history.md)
+        //  tpsHist} — tpsHist is the per-slot sparkline buffer (intents/history.md)
         slots: {},
         // rolling, capped history (intents/history.md): 90 samples each
         history: { genTps: [], activeSlots: [] },
         // speculative counters of the last successful /metrics sample
-        // (M7, intents/speculative.md); null until then
+        // (intents/speculative.md); null until then
         spec: null,
         // completed-request log, oldest -> newest, capped at 20
         // (intents/request-log.md); rendered newest-first
         requestLog: [],
         logSeq: 0, // monotonic per-entry sequence for stable row ids
         // hardware detection + last payload + sparkline buffers
-        // (M6, intents/hardware.md): spark.gpu is one util buffer per GPU
+        // (intents/hardware.md): spark.gpu is one util buffer per GPU
         hardware: {
           detected: false,
           failures: 0,
@@ -635,7 +635,7 @@
         return String(Math.round(v * 10) / 10);
       }
 
-      // Gen tok/s threshold colors (M7, intents/speculative.md):
+      // Gen tok/s threshold colors (intents/speculative.md):
       // > 40 green, > 15 amber, otherwise red (exactly 40 -> amber,
       // exactly 15 -> red). Non-finite (unknown) -> no class. Pure.
       function genTpsColorClass(value) {
@@ -681,7 +681,7 @@
         return ((nDecoded + prompt) / nCtx) * 100;
       }
 
-      // Aggregate gen tok/s (intents/slots.md, supersedes the M2 gauge):
+      // Aggregate gen tok/s (intents/slots.md, supersedes the raw gauge):
       // sum of the active slots' live rates while any slot is active
       // (a slot without a rate yet contributes 0), the gauge otherwise.
       function aggregateGenTps(activeRates, gaugeValue) {
@@ -694,7 +694,7 @@
         return sum;
       }
 
-      // ---- request log + composites (M5) --------------------------------
+      // ---- request log + composites (intents/request-log.md) --------------
 
       // Completed-request derivation (intents/request-log.md). All
       // timestamps are ms since epoch. The prompt phase is start ->
@@ -736,7 +736,7 @@
         return counterTotal / secondsTotal;
       }
 
-      // ---- speculative decoding stats (M7, intents/speculative.md) -----
+      // ---- speculative decoding stats (intents/speculative.md) -----------
 
       // Acceptance rate % = accepted / draft_tokens × 100;
       // a zero denominator is unknown (null) and renders `--`, never a
@@ -858,7 +858,7 @@
       // the default 1 s poll) for the charts, 30 for sparklines.
       var CHART_CAP = 90;
       var SPARKLINE_CAP = 30;
-      var REQUEST_LOG_CAP = 20; // M5: completed-request log retention (intents/request-log.md)
+      var REQUEST_LOG_CAP = 20; // completed-request log retention (intents/request-log.md)
 
       // Push one finite sample, evicting the oldest past the cap.
       // Non-finite values are never stored.
@@ -970,7 +970,7 @@
       function renderGenTps() {
         var value = aggregateGenTps(activeSlotRates(), state.gaugeGenTps);
         els.genTps.textContent = formatValue(value);
-        var cls = genTpsColorClass(value); // M7 threshold colors
+        var cls = genTpsColorClass(value); // threshold colors
         els.genTps.className = cls ? 'card-value ' + cls : 'card-value';
         if (state.metricsDerived) state.metricsDerived.genTps = value;
       }
@@ -1166,7 +1166,7 @@
       // ---- metrics rendering --------------------------------------------
 
       function renderMetrics(d) {
-        renderGenTps(); // M3 supersession: sum of live slot rates, gauge fallback
+        renderGenTps(); // supersession: sum of live slot rates, gauge fallback
         els.promptTps.textContent = formatValue(d.promptTps);
         els.busySlots.textContent = formatValue(d.busySlots);
         els.queued.textContent = d.queued === null
@@ -1178,7 +1178,7 @@
         els.promptRate.textContent = d.promptTokensPerMin === null
           ? '—' : formatValue(d.promptTokensPerMin) + ' tok/min';
         els.decodeCalls.textContent = formatValue(d.decodeCalls);
-        // M5 composites: unknown (null) renders `--`, never NaN
+        // composites: unknown (null) renders `--`, never NaN
         els.cacheHit.textContent = d.cacheHitPct === null ? '--' : formatValue(d.cacheHitPct) + ' %';
         els.avgGenTps.textContent = d.allTimeGenTps === null ? '--' : formatValue(d.allTimeGenTps) + ' tok/s';
         els.avgPromptTps.textContent = d.allTimePromptTps === null ? '--' : formatValue(d.allTimePromptTps) + ' tok/s';
@@ -1245,7 +1245,7 @@
           decodeCalls: numOrNull(values['llamacpp:n_decode_total']),
           genTokensPerMin: genRate === null ? null : genRate * 60,
           promptTokensPerMin: promptRate === null ? null : promptRate * 60,
-          // M5 composites from the cumulative counters (intents/metrics.md)
+          // composites from the cumulative counters (intents/metrics.md)
           cacheHitPct: cacheHitPct(cachedTotal, promptTotal),
           allTimeGenTps: allTimeRate(predictedTotal, predictedSeconds),
           allTimePromptTps: allTimeRate(promptTotal, promptSeconds),
@@ -1253,7 +1253,7 @@
         state.metrics = { lastTime: t, prevPredicted: predictedTotal, prevPrompt: promptTotal };
         state.metricsDerived = derived;
         state.gaugeGenTps = derived.genTps; // gauge feeds the gen card as fallback
-        // M7 speculative counters (intents/speculative.md); the raw body
+        // speculative counters (intents/speculative.md); the raw body
         // also feeds the label-aware per-position scan.
         state.spec = {
           draftTokens: numOrNull(values['llamacpp:spec_decode_num_draft_tokens_total']),
@@ -1286,10 +1286,10 @@
           var prev = state.slots[id] || {
             prevDecoded: null, prevTime: null, tps: null, active: false,
             startTime: null, progressPct: null, ctxPct: null, params: '',
-            tpsHist: [], // M4 sparkline buffer (intents/history.md)
-            firstDecodedTime: null, lastPromptTokens: null, // M5 (intents/request-log.md)
+            tpsHist: [], // sparkline buffer (intents/history.md)
+            firstDecodedTime: null, lastPromptTokens: null, // (intents/request-log.md)
           };
-          var wasActive = prev.active; // for the M4 sparkline + M5 completion
+          var wasActive = prev.active; // for the sparkline + completion detection
           // Idle slots carry only id/is_processing/speculative/n_ctx —
           // next_token exists only while a task runs.
           var active = raw.is_processing === true;
@@ -1302,7 +1302,7 @@
               tps = slotTpsRate(prev.prevDecoded, nDecoded, (t - prev.prevTime) / 1000);
             }
             prev.startTime = prev.active ? (prev.startTime !== null ? prev.startTime : t) : t;
-            // M5 timing markers (intents/request-log.md): the first
+            // timing markers (intents/request-log.md): the first
             // sample with decoded tokens marks the end of the prompt
             // phase; n_decoded returning to 0 (task restart) re-arms it.
             if (nDecoded !== null) {
@@ -1325,7 +1325,7 @@
             prev.prevTime = t;
           } else {
             // idle (or unusable sample): capture the completion BEFORE
-            // the reset (M5, intents/request-log.md), then reset so the
+            // the reset (intents/request-log.md), then reset so the
             // next task is fresh
             if (wasActive && !active) {
               var stats = completionStats(prev.startTime, prev.firstDecodedTime,
@@ -1346,17 +1346,17 @@
             prev.firstDecodedTime = null;
             prev.lastPromptTokens = null;
           }
-          // M4: the sparkline grows only while the slot is active with a
+          // the sparkline grows only while the slot is active with a
           // known live rate; active -> idle resets it (intents/history.md).
           if (active && tps !== null) pushCapped(prev.tpsHist, tps, SPARKLINE_CAP);
           else if (!active && wasActive) prev.tpsHist = [];
           state.slots[id] = prev;
         }
         renderSlotGrid();
-        renderGenTps(); // M3 supersession of the aggregate gen tok/s
-        sampleHistory(); // M4: one history point per successful poll
+        renderGenTps(); // supersession of the aggregate gen tok/s
+        sampleHistory(); // one history point per successful poll
         renderHistory();
-        renderRequestLog(); // M5: newest-first, capped at REQUEST_LOG_CAP
+        renderRequestLog(); // newest-first, capped at REQUEST_LOG_CAP
       }
 
       // The completed-request table (intents/request-log.md): newest
@@ -1514,7 +1514,7 @@
           state.hardware.spark.gpu[i] || [], canvas.width, canvas.height, false);
       }
 
-      // Draw one hardware sparkline (M4 chart contract, no grid).
+      // Draw one hardware sparkline (the shared chart contract, no grid).
       function drawHwSpark(id, series) {
         var canvas = document.getElementById(id);
         drawLineChart(canvas.getContext('2d'), series, canvas.width, canvas.height, false);
@@ -1663,7 +1663,7 @@
         for (var name in ids) clearInterval(ids[name]);
       }
 
-      // ---- settings bar (M7, intents/config.md) --------------------------
+      // ---- settings bar (intents/config.md) -------------------------------
 
       var settingsEls = {
         server: document.getElementById('settings-server'),
@@ -1804,7 +1804,7 @@
         tickMetrics: tickMetrics,
         tickSlots: tickSlots,
         tickProps: tickProps,
-        tickHw: tickHw, // M6 (intents/hardware.md)
+        tickHw: tickHw, // (intents/hardware.md)
         renderHardware: renderHardware,
         initialHwInterval: initialHwInterval, // pure, for unit tests (intents/hardware.md)
         HW_FAST_MS: HW_FAST_MS, // named cadence (intents/hardware.md)
@@ -1830,7 +1830,7 @@
         seriesAvg: seriesAvg, // pure, for unit tests
         drawLineChart: drawLineChart, // pure (data-driven), for unit tests
         renderHistory: renderHistory,
-        // M7 (intents/speculative.md, intents/config.md)
+        // Speculative stats + settings bar (intents/speculative.md, intents/config.md)
         specAcceptPct: specAcceptPct, // pure, for unit tests
         specMeanLen: specMeanLen, // pure, for unit tests
         perPositionAccepted: perPositionAccepted, // pure, for unit tests

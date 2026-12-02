@@ -1,6 +1,6 @@
 'use strict';
 
-// M5: request log + workload-accounting composites.
+// Request log + workload-accounting composites.
 //
 // Covers intents/request-log.md: active→idle completion detection (a
 // slot observed active in the previous poll and idle in the current one
@@ -10,7 +10,7 @@
 // renders `--`), last-20 retention with newest-first rendering, and no
 // false entries for never-active or still-active slots.
 //
-// Covers the M5 additions to intents/metrics.md: KV-cache prompt hit
+// Covers the workload-accounting additions to intents/metrics.md: KV-cache prompt hit
 // rate and the all-time average gen/prompt speeds, zero denominators
 // rendering `--` (never NaN).
 //

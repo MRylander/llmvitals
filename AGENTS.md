@@ -100,33 +100,23 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   `node --test test/`), `lint` (ESLint on the *extracted* page
   script), `mock-server` (standalone mock llama-server). No build
   script; devDependencies only (jsdom, eslint); Node ≥ 18.
-- `test/` — tests for `index.html` via jsdom, one numbered file per
-  milestone (`00-bootstrap.test.js` validates the harness and fixtures,
-  `01-connectivity.test.js` the M1 connectivity behavior,
-  `02-metrics.test.js` the M2 parser and metric cards,
-  `03-slots.test.js` the M3 slot grid,
-  `04-history.test.js` the M4 history buffers and charts,
-  `05-request-log.test.js` the M5 request log and composites,
-  `06-hardware.test.js` the M6 hardware cards and detection,
-  `07-spec-settings.test.js` the M7 speculative stats, threshold
-  colors, settings bar, and config precedence,
-  `08-theme.test.js` the M8 theme system: the four options (three token
-  sets + `system` resolution and live follow), default + `?theme=` +
-  `localStorage` precedence, the settings-bar select (apply immediately
-  + persist, invalid values ignored), and theme-aware chart line/grid
-  stroke colors). Page-created
-  timers are unref'd so open jsdom windows can never block process
-  exit, and the page exposes a `window.llmvitals` API (state, config,
-  tick functions, `stop()`) so tests drive ticks without real timers.
-  `test/helpers/page.js` loads the real `index.html`, installs a fetch
-  stub (map of URL → canned response/rejection), a recording canvas
-  2D-context stub, and an optional `matchMedia` stub (jsdom has none;
-  used by the `system`-theme tests) before the page script runs, and
-  captures page errors (never swallows them). `test/helpers/mock-llama-server.js`
-  serves canned,
-  contract-shaped `/health`, `/props`, `/metrics`, `/slots` responses
-  (plus an additive `/hw` hardware-monitor contract route, see
-  `intents/hardware.md`) with per-endpoint overrides.
+- `test/` — tests for `index.html` via jsdom: one file per intent
+  area, named after it (`bootstrap.test.js` validates the harness,
+  fixtures, and the static page layout; `connectivity`, `metrics`,
+  `slots`, `history`, `request-log`, `hardware`, `speculative`,
+  `config`, and `theme` test their matching intent in `intents/`; see
+  `INTENTS.md`). Tests drive the page through the `window.llmvitals`
+  API (state, config, tick functions, `stop()`) instead of real
+  timers, and page-created timers are unref'd so open jsdom windows can
+  never block process exit. `test/helpers/page.js` loads the real
+  `index.html`, installs a fetch stub (map of URL → canned
+  response/rejection), a recording canvas 2D-context stub, and an
+  optional `matchMedia` stub (jsdom has none; used by the
+  `system`-theme tests) before the page script runs, and captures page
+  errors (never swallows them). `test/helpers/mock-llama-server.js`
+  serves canned, contract-shaped `/health`, `/props`, `/metrics`,
+  `/slots` responses (plus an additive `/hw` hardware-monitor contract
+  route, see `intents/hardware.md`) with per-endpoint overrides.
 - `eslint.config.js` — minimal flat config (browser env) for the
   extracted page script, reusing the same extractor as the tests.
 - `AGENTS.md` — this file: the operating philosophy, conventions, and

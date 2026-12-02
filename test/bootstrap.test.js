@@ -1,9 +1,10 @@
 'use strict';
 
-// M0 — bootstrap: jsdom page harness, mock llama-server, lint.
+// Bootstrap: the jsdom page harness, the mock llama-server, lint, and
+// the static page layout.
 //
 // These tests validate the harness itself and the canned contract
-// fixtures that every later milestone builds against.
+// fixtures that every feature builds against.
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -296,3 +297,33 @@ test('node_modules is gitignored', () => {
   const ignore = fs.readFileSync(path.join(__dirname, '..', '.gitignore'), 'utf8');
   assert.match(ignore, /node_modules\//);
 });
+
+// ---------------------------------------------------------------------------
+// Static page layout (intents/architecture.md "Layout")
+// ---------------------------------------------------------------------------
+
+test('layout: a single-column @media breakpoint exists in the stylesheet', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.match(
+    html,
+    /@media\s*\(\s*max-width:\s*719px\s*\)\s*\{[\s\S]*?grid-template-columns:\s*1fr/,
+    'a max-width breakpoint collapses the card grid to a single column'
+  );
+});
+
+test('layout: the history charts get a two-column grid and fit their cards', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.match(
+    html,
+    /\.charts\s*\{\s*grid-template-columns:\s*1fr\s+1fr/,
+    'the chart grid is two equal columns, not the generic card grid'
+  );
+  assert.match(
+    html,
+    /\.chart-card canvas\s*\{[^}]*width:\s*100%/,
+    'chart canvases scale to their card width instead of overflowing it'
+  );
+});
+// NOTE: no line-count assertion here — the architecture line budget
+// lives in intents/architecture.md and is revised there when the page
+// outgrows it.

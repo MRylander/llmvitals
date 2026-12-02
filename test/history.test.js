@@ -1,6 +1,6 @@
 'use strict';
 
-// M4: history + charts.
+// History + charts.
 //
 // Covers intents/history.md: rolling capped history (90 chart /
 // 30 sparkline, oldest evicted), the data-driven chart contract
@@ -9,7 +9,7 @@
 // that grow only while a slot is active (and reset on active → idle),
 // and the sampling of one history point per successful /slots poll.
 //
-// Drawing is asserted on the recorded 2D-context calls from the 00
+// Drawing is asserted on the recorded 2D-context calls from the
 // harness canvas stub — the page has no real canvas in tests
 // (intents/architecture.md). Pure functions are unit-tested through
 // the window.llmvitals surface; no test waits for a real 1000 ms tick.

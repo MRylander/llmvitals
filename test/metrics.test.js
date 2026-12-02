@@ -1,6 +1,6 @@
 'use strict';
 
-// M2: Prometheus parser + server metric cards.
+// Metrics: Prometheus parser + server metric cards.
 //
 // Covers intents/metrics.md: the tolerant Prometheus parser (comment
 // lines skipped, unknown names not hard-failed, garbage lines never

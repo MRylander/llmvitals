@@ -1,6 +1,6 @@
 'use strict';
 
-// M8 — theme: the four options (dark / light / mainframe / system),
+// Theme: the four options (dark / light / mainframe / system),
 // applied via a data-theme attribute + CSS custom-property tokens; the
 // 'system' option resolving the OS light/dark preference (dark -> dark,
 // light -> light, undetectable -> dark) and following live changes

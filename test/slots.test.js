@@ -1,6 +1,6 @@
 'use strict';
 
-// M3: slot grid.
+// Slots: the per-slot grid.
 //
 // Covers intents/slots.md: the per-slot GEN/IDLE state machine, live
 // per-slot tok/s from n_decoded deltas (first active sample renders

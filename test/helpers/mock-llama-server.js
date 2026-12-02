@@ -13,7 +13,7 @@
 // Usage, standalone:  npm run mock-server   (serves on :8080, or
 // LLMVITALS_MOCK_PORT to override)
 //
-// Per-endpoint overrides let later milestones serve active slots,
+// Per-endpoint overrides let later features serve active slots,
 // counter values, etc., without editing the fixture defaults below.
 // `metrics` overrides merge over the defaults (metric name -> value).
 
@@ -21,7 +21,7 @@ const http = require('node:http');
 
 // GET /metrics — Prometheus text, parsed into a metric-name -> value
 // map here so the mock can serialize it. Defaults are plausible idle
-// values; every later milestone overrides what it needs.
+// values; every feature overrides what it needs.
 const DEFAULT_METRICS = {
   // gauges (current values / rates)
   'llamacpp:predicted_tokens_seconds': 0,

@@ -1,13 +1,13 @@
 'use strict';
 
-// M6: hardware cards (UI only).
+// Hardware: GPU/CPU/RAM/disk cards (UI only).
 //
 // Covers intents/hardware.md (and the `hw` param of intents/config.md):
 // GPU/CPU/RAM/disk cards consuming the /hw JSON contract
 // (intents/hardware.md), null → `--` rendering, `gpus: []` hiding only
 // the GPU cards, the detection state machine (2 s fast poll → 5 s steady
 // poll, 3 consecutive failures back to not-detected, localStorage
-// persistence), the hardware sparklines (M4 chart contract), and the
+// persistence), the hardware sparklines (the shared chart contract), and the
 // mock-server /hw fixture.
 //
 // Driven through window.llmvitals — no test waits for a real 2000 ms
@@ -389,7 +389,7 @@ test('initialHwInterval: the persisted flag selects the steady cadence (pure)', 
 });
 
 // ---------------------------------------------------------------------------
-// Sparklines (intents/hardware.md, reusing the M4 chart contract)
+// Sparklines (intents/hardware.md, reusing the shared chart contract)
 // ---------------------------------------------------------------------------
 
 test('hardware sparklines: one sample per successful poll, capped at 30, drawn on the canvas', async () => {

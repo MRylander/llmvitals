@@ -1,6 +1,6 @@
 'use strict';
 
-// M1: skeleton + connectivity.
+// Connectivity: skeleton + status.
 //
 // Covers intents/connectivity.md (online/offline badge, identity line,
 // /props 60 s refresh + hot-swap, clock) and intents/config.md
