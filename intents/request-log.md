@@ -60,7 +60,7 @@ A completed-request log entry contains: completion **time**, **slot id**,
 
 ### Retention and rendering
 
-- The log keeps the **last 20 entries** (named cap, not a magic number);
+- The log keeps the **last 25 entries** (named cap, not a magic number);
   older entries are evicted oldest-first.
 - Rows render **newest-first** in a table: time (local clock time), slot
   id, tokens, duration (seconds), average gen speed (tok/s), prompt speed
@@ -68,6 +68,27 @@ A completed-request log entry contains: completion **time**, **slot id**,
 - Log entries have stable element ids (`log-row-{seq}`) where seq is a
   per-entry monotonically increasing sequence number, so eviction never
   renames a surviving row.
+
+### Persistence
+
+- The log persists **per (server, model) series** inside the series
+  payload `llmvitals.hist.<id>` (`intents/history-persistence.md`):
+  `log` — the last 25 entries, oldest → newest — and `lastSeq` — the
+  current sequence number. It rides the same throttled persist cycle
+  and flush triggers as the tiers; a new entry marks the series dirty,
+  so the next persist or flush writes it (no separate write path).
+- **Restored on load:** when the series' identity is (re)known, the
+  persisted `log` (capped at 25) and `lastSeq` load back into the
+  session state. Restored entries render exactly like live ones
+  (newest-first, same `--` rules). Switching models switches the
+  visible log; each series keeps its own last 25.
+- **The sequence continues across reloads:** a completion after a
+  restore gets `lastSeq + 1` — row ids (`log-row-{seq}`) stay unique
+  per series forever; `lastSeq` is never reset to 0.
+- **At-most-once:** a persist is throttled (≤ once / 15 s); a
+  completion that lands inside the throttle window is lost if the page
+  is killed before the next persist or the `pagehide`/hidden flush
+  fires. A completion is never written twice.
 
 ### Interaction with the slot state machine
 

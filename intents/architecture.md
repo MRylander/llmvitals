@@ -14,10 +14,13 @@ must respect this intent.
 - The entire dashboard lives in **one file**: `index.html` — HTML + CSS +
   vanilla JS, no framework, no build step, no bundler, no transpilation.
   It is deployed to any static web host and runs in the user's browser.
-- `index.html` targets **~1600–1850 lines** total. If a feature would
-  push it meaningfully over that budget, the intent must be revised
-  first (e.g. a feature is dropped, moved to a later milestone, or the
-  budget is explicitly raised) — never silently exceeded.
+- `index.html` must stay a **reasonable size** — small enough to keep
+  in context comfortably and reviewable by hand. There is **no numeric
+  line target**: a hard budget would just be amended every time a
+  feature lands, which is the churn this rule avoids. Instead, growth
+  is judged against this standard, and if a feature would make the file
+  unreasonably large, the intent must be revised first (e.g. the
+  feature is dropped or split) — never silently exceeded.
 - No `npm run build` or any other build script exists; the only
   scripts in `package.json` are `test` (lint first, then
   `node --test test/`), `lint`, and `mock-server`.

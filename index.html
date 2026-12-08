@@ -197,20 +197,30 @@
     .sparkline { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.35rem; }
     .sparkline .card-label { min-width: 3.2rem; }
     .sparkline canvas { display: block; }
-    .request-log { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-    .request-log th, .request-log td {
+    /* The request log and the 4-week daily table share their table
+       styling (intents/request-log.md, intents/history-persistence.md
+       "UI (24 h + 4 weeks)"). */
+    .request-log, .hist-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+    }
+    .request-log th, .request-log td,
+    .hist-table th, .hist-table td {
       padding: 0.25rem 0.5rem;
       text-align: left;
       border-bottom: 1px solid var(--border);
       font-variant-numeric: tabular-nums;
     }
-    .request-log th {
+    .request-log th, .hist-table th {
       color: var(--muted);
       font-weight: 600;
       font-size: 0.7rem;
       text-transform: uppercase;
       letter-spacing: 0.05em;
     }
+    .hist-weeks { margin-top: 0.75rem; }
+    .hist-weeks-label { margin-bottom: 0.35rem; }
     .settings {
       display: flex;
       gap: 0.5rem;
@@ -353,6 +363,46 @@
           <div class="card-sub" id="chart-slots-avg">avg: --</div>
           <canvas id="chart-slots-canvas" width="520" height="90"></canvas>
         </div>
+      </div>
+      <!-- Persisted history views (intents/history-persistence.md
+           "UI (24 h + 4 weeks)"): the "last 24 h" summary line (the
+           generic card grid — it collapses to one column at <= 719 px
+           like every other card grid) and the "last 4 weeks" daily
+           table. Both render -- in their empty states; the labels
+           stay visible. -->
+      <div class="cards" id="hist-24h" aria-label="last 24 hours">
+        <div class="card">
+          <div class="card-label">tokens (24 h)</div>
+          <div class="card-value" id="hist-24h-tokens">--</div>
+        </div>
+        <div class="card">
+          <div class="card-label">avg gen tok/s (24 h)</div>
+          <div class="card-value" id="hist-24h-avg">--</div>
+        </div>
+        <div class="card">
+          <div class="card-label">requests (24 h)</div>
+          <div class="card-value" id="hist-24h-requests">--</div>
+        </div>
+        <div class="card">
+          <div class="card-label">peak gen tok/s (24 h)</div>
+          <div class="card-value" id="hist-24h-peak">--</div>
+        </div>
+      </div>
+      <div class="hist-weeks" id="hist-weeks" aria-label="last 4 weeks">
+        <div class="card-label hist-weeks-label">last 4 weeks</div>
+        <table class="hist-table" id="hist-weeks-table">
+          <thead>
+            <tr>
+              <th>date</th>
+              <th>avg tok/s</th>
+              <th>tokens</th>
+              <th>requests</th>
+            </tr>
+          </thead>
+          <tbody id="hist-weeks-body">
+            <tr id="hist-weeks-empty"><td colspan="4">--</td></tr>
+          </tbody>
+        </table>
       </div>
       <div class="sparklines" id="sparkline-list"></div>
     </section>
@@ -530,10 +580,16 @@
         // speculative counters of the last successful /metrics sample
         // (intents/speculative.md); null until then
         spec: null,
-        // completed-request log, oldest -> newest, capped at 20
-        // (intents/request-log.md); rendered newest-first
+        // completed-request log, oldest -> newest, capped at 25
+        // (intents/request-log.md); rendered newest-first; persisted
+        // per series in the hist payload (restored on load)
         requestLog: [],
         logSeq: 0, // monotonic per-entry sequence for stable row ids
+        // history persistence (intents/history-persistence.md
+        // "I/O and wiring"): the active (server, model) series in
+        // memory + persist bookkeeping
+        hist: { series: null, lastPersistMs: null, persistDisabled: false },
+        histDeltas: { gen: null, prompt: null }, // per-poll counter deltas
         // hardware detection + last payload + sparkline buffers
         // (intents/hardware.md): spark.gpu is one util buffer per GPU
         hardware: {
@@ -858,7 +914,7 @@
       // the default 1 s poll) for the charts, 30 for sparklines.
       var CHART_CAP = 90;
       var SPARKLINE_CAP = 30;
-      var REQUEST_LOG_CAP = 20; // completed-request log retention (intents/request-log.md)
+      var REQUEST_LOG_CAP = 25; // completed-request log retention (intents/request-log.md)
 
       // Push one finite sample, evicting the oldest past the cap.
       // Non-finite values are never stored.
@@ -1163,6 +1219,663 @@
         renderSparklines();
       }
 
+      // The persisted history views (intents/history-persistence.md
+      // "UI (24 h + 4 weeks)"): the "last 24 h" summary line and the
+      // "last 4 weeks" daily table, computed from the active series'
+      // tiers (histWindowStats / histDailyRows). No series (identity
+      // not yet known) renders the empty state without error. nowMs
+      // comes from the tick (injectable) or the wall clock outside
+      // ticks; unknown values render -- (never NaN/0/stale), the
+      // table's no-rows state is the single -- placeholder row.
+      function renderPersistedHistory(nowMs) {
+        var series = state.hist.series;
+        var tiers = series && series.tiers
+          ? series.tiers
+          : { s1: [], m1: [], m5: [], day: [] };
+        var w = histWindowStats(tiers, nowMs - HIST_TIERS.day.windowMs, nowMs);
+        setText('hist-24h-tokens', w.any ? formatValue(w.dg) : '--');
+        setText('hist-24h-avg', (w.any && w.gc > 0)
+          ? formatValue(w.gs / w.gc) + ' tok/s' : '--');
+        setText('hist-24h-requests', w.any ? formatValue(w.rq) : '--');
+        setText('hist-24h-peak', w.gm === null ? '--' : formatValue(w.gm) + ' tok/s');
+        var body = document.getElementById('hist-weeks-body');
+        body.textContent = '';
+        var rows = histDailyRows(tiers, nowMs);
+        if (rows.length === 0) {
+          var tr = document.createElement('tr');
+          tr.id = 'hist-weeks-empty';
+          var td = document.createElement('td');
+          td.colSpan = 4;
+          td.textContent = '--';
+          tr.appendChild(td);
+          body.appendChild(tr);
+          return;
+        }
+        for (var i = 0; i < rows.length; i++) {
+          var row = rows[i];
+          var r = document.createElement('tr');
+          r.id = 'hist-day-' + row.dateKey;
+          var cells = [
+            row.date,
+            row.avg === null ? '--' : formatValue(row.avg) + ' tok/s',
+            formatValue(row.tokens),
+            formatValue(row.requests),
+          ];
+          for (var c = 0; c < cells.length; c++) {
+            var cell = document.createElement('td');
+            cell.textContent = cells[c];
+            r.appendChild(cell);
+          }
+          body.appendChild(r);
+        }
+      }
+
+      // ---- history persistence: pure aggregation core
+      // (intents/history-persistence.md) ------------------------------
+      // Declining-granularity tiers of persisted history per
+      // (server, model) series. windowMs is the bucket window; cap is
+      // the retention in buckets (retention = cap * windowMs).
+      var HIST_TIERS = {
+        s1: { windowMs: 1000, cap: 300 }, // 5 min of 1 s data
+        m1: { windowMs: 60000, cap: 55 }, // 55 min of 1 min data
+        m5: { windowMs: 300000, cap: 289 }, // 24 h 05 m of 5 min data (keeps a full day for exact day roll-ups)
+        day: { windowMs: 86400000, cap: 28 }, // 28 days (complete days)
+      };
+      // LRU caps across series (intents/history-persistence.md).
+      var HIST_SERIES_CAP = 25;
+      var HIST_SIZE_CAP_BYTES = 3 * 1024 * 1024;
+
+      // Stable key for a (server, model) series: the normalized server
+      // URL (as produced by normalizeServer; a trailing slash is
+      // stripped defensively) joined with the model alias by '|'. An
+      // empty model alias is legal (the key ends with the separator).
+      function histSeriesKey(server, model) {
+        var s = String(server == null ? '' : server);
+        while (s.length > 1 && s.charAt(s.length - 1) === '/') s = s.slice(0, -1);
+        var m = String(model == null ? '' : model);
+        return s + '|' + m;
+      }
+
+      // Uniform rollup (intents/history-persistence.md): aggregate the
+      // buckets of one completed window into one bucket at the coarser
+      // level. A 1 s sample is a bucket with gs = g, gc = 1, gm = g,
+      // sm = s, so the same function covers s1->m1, m1->m5, and m5->day.
+      // Additive fields (gs, gc, dg, dp, rq) sum; max fields (gm, sm)
+      // take the maximum. `t` is the start of the coarser window (epoch
+      // seconds), supplied by the caller. Empty input returns null —
+      // never a zero-count bucket.
+      function histRollup(buckets, t) {
+        if (!buckets || buckets.length === 0) return null;
+        var out = { t: t, gs: 0, gc: 0, gm: 0, sm: 0, dg: 0, dp: 0, rq: 0 };
+        for (var i = 0; i < buckets.length; i++) {
+          var b = buckets[i] || {};
+          out.gs += b.gs || 0;
+          out.gc += b.gc || 0;
+          if ((b.gm || 0) > out.gm) out.gm = b.gm;
+          if ((b.sm || 0) > out.sm) out.sm = b.sm;
+          out.dg += b.dg || 0;
+          out.dp += b.dp || 0;
+          out.rq += b.rq || 0;
+        }
+        return out;
+      }
+
+      // Local start of day for a timestamp in ms, in epoch seconds.
+      function histStartOfDaySec(nowMs) {
+        var d = new Date(nowMs);
+        d.setHours(0, 0, 0, 0);
+        return Math.floor(d.getTime() / 1000);
+      }
+
+      // Retention trim (intents/history-persistence.md): drop buckets
+      // outside each tier's window. s1/m1/m5 keep buckets with
+      // t >= startOfWindow(now) - (cap - 1) * window, where
+      // startOfWindow is now floored to the tier's window boundary —
+      // at most cap buckets, including the partial current window.
+      // day keeps complete days only: t >= startOfDay(now) - 27 days
+      // and t < startOfDay(now) (today's daily bucket is synthesized
+      // at render time, never kept). Never mutates the input; returns
+      // a new series object.
+      function histTrim(series, nowMs) {
+        var s = series || {};
+        var inTiers = s.tiers || {};
+        var out = {
+          server: s.server,
+          model: s.model,
+          lastSeen: s.lastSeen,
+          tiers: {},
+        };
+        var sodMs = histStartOfDaySec(nowMs) * 1000;
+        for (var key in HIST_TIERS) {
+          var tier = HIST_TIERS[key];
+          var cutoff = key === 'day'
+            ? sodMs - (tier.cap - 1) * tier.windowMs
+            : Math.floor(nowMs / tier.windowMs) * tier.windowMs - (tier.cap - 1) * tier.windowMs;
+          var buckets = inTiers[key] || [];
+          var kept = [];
+          for (var i = 0; i < buckets.length; i++) {
+            var b = buckets[i];
+            if (!b || typeof b.t !== 'number') continue;
+            var tMs = b.t * 1000;
+            if (key === 'day') {
+              if (tMs >= cutoff && tMs < sodMs) kept.push(b);
+            } else if (tMs >= cutoff) {
+              kept.push(b);
+            }
+          }
+          out.tiers[key] = kept;
+        }
+        // log/lastSeq (the persisted request log + sequence counter,
+        // intents/request-log.md) pass through untouched.
+        if ('log' in s) out.log = s.log;
+        if ('lastSeq' in s) out.lastSeq = s.lastSeq;
+        return out;
+      }
+
+      // LRU eviction decision (intents/history-persistence.md): the
+      // series ids to delete to get under both caps (default
+      // HIST_SERIES_CAP series and HIST_SIZE_CAP_BYTES total). Evicts
+      // the oldest lastSeen first; ties break by manifest position.
+      // protectKey is never evicted; if it is the only candidate left,
+      // eviction stops even if a cap is still exceeded. `sizes` maps
+      // series id -> payload size in bytes (missing ids count as 0).
+      function histEvict(manifest, sizes, protectKey, seriesCap, sizeCapBytes) {
+        var cap = seriesCap == null ? HIST_SERIES_CAP : seriesCap;
+        var sizeCap = sizeCapBytes == null ? HIST_SIZE_CAP_BYTES : sizeCapBytes;
+        var entries = (Array.isArray(manifest) ? manifest : []).map(function (e) {
+          var lastSeen = Number(e && e.lastSeen);
+          var size = Number(sizes && sizes[e.id]);
+          return {
+            id: e && e.id,
+            lastSeen: Number.isFinite(lastSeen) ? lastSeen : 0,
+            size: Number.isFinite(size) && size > 0 ? size : 0,
+          };
+        });
+        var alive = entries.slice();
+        var total = 0;
+        for (var i = 0; i < alive.length; i++) total += alive[i].size;
+        var toDelete = [];
+        while (alive.length > cap || total > sizeCap) {
+          // Oldest lastSeen first; iterating in manifest order makes
+          // ties break to the earlier entry.
+          var victim = null;
+          for (var j = 0; j < alive.length; j++) {
+            if (alive[j].id === protectKey) continue;
+            if (victim === null || alive[j].lastSeen < victim.lastSeen) victim = alive[j];
+          }
+          if (victim === null) break; // only the protected series remains
+          alive = alive.filter(function (e) { return e !== victim; });
+          total -= victim.size;
+          toDelete.push(victim.id);
+        }
+        return toDelete;
+      }
+
+      // Counter-reset-safe delta (intents/history-persistence.md):
+      // max(0, next - prev) — a server restart (counters reset to 0)
+      // clamps to 0 instead of going negative. null when either input
+      // is null or non-finite (first sample / missing data).
+      function histCounterDelta(prev, next) {
+        if (prev === null || next === null) return null;
+        if (typeof prev !== 'number' || typeof next !== 'number' ||
+            !Number.isFinite(prev) || !Number.isFinite(next)) return null;
+        return Math.max(0, next - prev);
+      }
+
+      // ---- history persistence: UI views (24 h + 4 weeks)
+      // (intents/history-persistence.md "UI (24 h + 4 weeks)") ----
+      // The fine-tier retention cutoff at nowMs (the same formula
+      // histTrim uses): the start of the tier window containing nowMs,
+      // minus (cap - 1) windows.
+      function histTierCutoffMs(nowMs, key) {
+        var tier = HIST_TIERS[key];
+        return Math.floor(nowMs / tier.windowMs) * tier.windowMs
+          - (tier.cap - 1) * tier.windowMs;
+      }
+
+      // Window stats over the fine tiers (s1, m1, m5) for
+      // [windowStartMs, nowMs): tokens = Sum dg, requests = Sum rq,
+      // average = Sum gs / Sum gc (gc = 0 -> unknown), peak = max gm.
+      // The roll-up is a projection (a sample sits in s1 AND its m1
+      // and m5 buckets while the finer tiers retain it), so each
+      // bucket counts exactly once — in the finest tier that retains
+      // it: a coarser bucket counts only when it lies fully outside
+      // the finer tier's retention (its end at or before the finer
+      // cutoff; the straddling bucket is dropped from the coarser
+      // tier). A bucket overlapping the window edge counts whole (no
+      // proration). A bucket's data is always at or before now
+      // (samples are written at tick time), so a bucket starting
+      // exactly at now (the tick's own fresh sample) is inside the
+      // window. Malformed buckets are skipped; null tiers (no series)
+      // give an empty result. Pure (timestamps as arguments).
+      function histWindowStats(tiers, windowStartMs, nowMs) {
+        var res = { any: false, dg: 0, rq: 0, gs: 0, gc: 0, gm: null };
+        if (!tiers) return res;
+        var order = ['s1', 'm1', 'm5'];
+        var finerCutoff = {
+          s1: null,
+          m1: histTierCutoffMs(nowMs, 's1'),
+          m5: histTierCutoffMs(nowMs, 'm1'),
+        };
+        for (var i = 0; i < order.length; i++) {
+          var key = order[i];
+          var win = HIST_TIERS[key].windowMs;
+          var cutoff = finerCutoff[key];
+          var buckets = tiers[key] || [];
+          for (var j = 0; j < buckets.length; j++) {
+            var b = buckets[j];
+            if (!b || typeof b.t !== 'number' || !Number.isFinite(b.t)) continue;
+            var start = b.t * 1000;
+            var end = start + win;
+            if (end <= windowStartMs || start > nowMs) continue; // no overlap
+            if (cutoff !== null && end > cutoff) continue; // held by the finer tier
+            res.any = true;
+            res.gs += b.gs || 0;
+            res.gc += b.gc || 0;
+            var g = b.gm || 0;
+            if (res.gm === null || g > res.gm) res.gm = g;
+            res.dg += b.dg || 0;
+            res.rq += b.rq || 0;
+          }
+        }
+        return res;
+      }
+
+      // The local YYYY-MM-DD key for a timestamp (daily-table row ids
+      // and date labels).
+      function histLocalDateKey(ms) {
+        var d = new Date(ms);
+        var m = d.getMonth() + 1;
+        var dd = d.getDate();
+        return d.getFullYear() + '-' + (m < 10 ? '0' + m : m) + '-' + (dd < 10 ? '0' + dd : dd);
+      }
+
+      // Daily-table rows (intents/history-persistence.md "UI (24 h +
+      // 4 weeks)"): at most 28 rows, newest first — today (synthesized
+      // with the same window stats over [local midnight, now] from the
+      // fine tiers; only complete days are persisted) followed by the
+      // complete days from the day tier (at most 27; a day bucket
+      // exists only if the day had data, so gaps are omitted, never
+      // zero-filled). Each row is {dateKey, date, avg, tokens,
+      // requests}; avg is null when the day has no gen samples.
+      // Malformed day buckets are skipped; null tiers give no rows.
+      function histDailyRows(tiers, nowMs) {
+        var rows = [];
+        var t = tiers || { s1: [], m1: [], m5: [], day: [] };
+        var sodMs = histStartOfDaySec(nowMs) * 1000;
+        var today = histWindowStats(t, sodMs, nowMs);
+        if (today.any) {
+          rows.push({
+            dateKey: histLocalDateKey(nowMs),
+            date: new Date(nowMs).toLocaleDateString(),
+            avg: today.gc > 0 ? today.gs / today.gc : null,
+            tokens: today.dg,
+            requests: today.rq,
+          });
+        }
+        var days = (t.day || []).slice().filter(function (b) {
+          return b && typeof b.t === 'number' && Number.isFinite(b.t) && b.t * 1000 < sodMs;
+        }).sort(function (a, b) { return b.t - a.t; });
+        for (var i = 0; i < days.length && i < 27; i++) {
+          var d = days[i];
+          rows.push({
+            dateKey: histLocalDateKey(d.t * 1000),
+            date: new Date(d.t * 1000).toLocaleDateString(),
+            avg: d.gc > 0 ? d.gs / d.gc : null,
+            tokens: d.dg || 0,
+            requests: d.rq || 0,
+          });
+        }
+        return rows;
+      }
+
+      // ---- history persistence: storage I/O + page wiring
+      // (intents/history-persistence.md "I/O and wiring") ---------
+      // The page holds the current (server, model) series in memory
+      // (state.hist.series) and persists it to localStorage, throttled
+      // to at most one write per HIST_PERSIST_INTERVAL_MS plus a flush
+      // on pagehide / hidden / series switch. All storage access goes
+      // through the safe-storage helpers: a storage that throws
+      // degrades to non-persistent, never an error.
+      var HIST_PERSIST_INTERVAL_MS = 15000; // the persist throttle
+      var HIST_INDEX_KEY = 'llmvitals.hist.index'; // the manifest
+
+      // The series storage key for a series id: llmvitals.hist.<id>.
+      function histSeriesStorageKey(id) {
+        return 'llmvitals.hist.' + String(id == null ? '' : id);
+      }
+
+      // A storageSet that reports success: the plain storageSet
+      // swallows failures silently, but persistence needs to know when
+      // a write fails (quota / private mode).
+      function storageSetSafe(key, value) {
+        try { window.localStorage.setItem(key, value); return true; }
+        catch { return false; }
+      }
+
+      // Parse a stored series payload: bad JSON or a wrong shape
+      // (missing string server/model, or a tiers object without all
+      // four tier arrays) is dropped and treated as absent (null).
+      function histParseSeries(raw) {
+        if (typeof raw !== 'string') return null;
+        var obj;
+        try { obj = JSON.parse(raw); } catch { return null; }
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+        if (typeof obj.server !== 'string' || typeof obj.model !== 'string') return null;
+        if (!obj.tiers || typeof obj.tiers !== 'object' || Array.isArray(obj.tiers)) return null;
+        for (var key in HIST_TIERS) if (!Array.isArray(obj.tiers[key])) return null;
+        return obj;
+      }
+
+      // Parse the stored manifest: bad JSON or a non-array is treated
+      // as empty; entries that are not objects with a string id are
+      // dropped.
+      function histParseIndex(raw) {
+        if (typeof raw !== 'string') return [];
+        var obj;
+        try { obj = JSON.parse(raw); } catch { return []; }
+        if (!Array.isArray(obj)) return [];
+        var out = [];
+        for (var i = 0; i < obj.length; i++) {
+          var e = obj[i];
+          if (e && typeof e === 'object' && !Array.isArray(e) && typeof e.id === 'string') {
+            out.push(e);
+          }
+        }
+        return out;
+      }
+
+      function histLoadIndex() {
+        return histParseIndex(storageGet(HIST_INDEX_KEY));
+      }
+
+      // A fresh in-memory series for (server, model).
+      function histNewSeries(server, model) {
+        return {
+          key: histSeriesKey(server, model),
+          server: server,
+          model: model,
+          lastSeen: null, // ms timestamp of the newest sample, if any
+          dirty: false, // a sample has landed since the last persist
+          tiers: { s1: [], m1: [], m5: [], day: [] },
+          log: [], // persisted request log, oldest -> newest (intents/request-log.md)
+          lastSeq: 0, // monotonic per-series request sequence (row ids)
+        };
+      }
+
+      // The persisted request log of a stored payload (intents/
+      // request-log.md "Persistence"): keep well-formed entries (an
+      // object with a finite numeric seq) in stored (oldest -> newest)
+      // order, capped at the last REQUEST_LOG_CAP — a payload that
+      // ever held more than that (a stale or hand-edited one) is
+      // truncated, never propagated.
+      function histParseLog(raw) {
+        var out = [];
+        if (Array.isArray(raw)) {
+          for (var i = 0; i < raw.length; i++) {
+            var e = raw[i];
+            if (e && typeof e === 'object' && !Array.isArray(e) &&
+                typeof e.seq === 'number' && Number.isFinite(e.seq)) out.push(e);
+          }
+        }
+        return out.slice(-REQUEST_LOG_CAP);
+      }
+
+      // Load the stored series for a key; null when absent or
+      // corrupted (a fresh series then starts for that key and the
+      // next persist overwrites the corrupted payload). A stored
+      // series is marked dirty so its first persist re-rolls and
+      // re-trims what was stored.
+      function histLoadSeries(key) {
+        var obj = histParseSeries(storageGet(histSeriesStorageKey(key)));
+        if (obj === null) return null;
+        return {
+          key: key,
+          server: obj.server,
+          model: obj.model,
+          lastSeen: (typeof obj.lastSeen === 'number' && Number.isFinite(obj.lastSeen))
+            ? obj.lastSeen : null,
+          dirty: true,
+          tiers: {
+            s1: obj.tiers.s1.slice(),
+            m1: obj.tiers.m1.slice(),
+            m5: obj.tiers.m5.slice(),
+            day: obj.tiers.day.slice(),
+          },
+          log: histParseLog(obj.log),
+          lastSeq: (typeof obj.lastSeq === 'number' && Number.isFinite(obj.lastSeq))
+            ? obj.lastSeq : 0,
+        };
+      }
+
+      // Seed the session chart buffers with the last <= CHART_CAP s1
+      // records of the series: gs -> gen chart, sm -> slot chart. No
+      // s1 records -> fresh empty buffers (a fresh session chart).
+      function seedHistoryCharts(series) {
+        state.history.genTps = [];
+        state.history.activeSlots = [];
+        var s1 = series.tiers.s1;
+        for (var i = Math.max(0, s1.length - CHART_CAP); i < s1.length; i++) {
+          var b = s1[i];
+          if (!b || typeof b.gs !== 'number' || !Number.isFinite(b.gs)) continue;
+          pushCapped(state.history.genTps, b.gs, CHART_CAP);
+          pushCapped(state.history.activeSlots,
+            (typeof b.sm === 'number' && Number.isFinite(b.sm)) ? b.sm : 0, CHART_CAP);
+        }
+      }
+
+      // The identity is (re)known (a successful /props tick): adopt
+      // the matching stored series, or start a fresh one. A different
+      // (server, model) key is a hot-swap: the outgoing series is
+      // finalized (flushed) first, then the incoming one is loaded.
+      function histOnIdentity() {
+        var model = (state.identity && typeof state.identity.modelName === 'string')
+          ? state.identity.modelName : '';
+        var key = histSeriesKey(config.server, model);
+        var cur = state.hist.series;
+        if (cur !== null && cur.key === key) return; // same series: nothing to do
+        if (cur !== null) flushHist(); // finalize the outgoing series
+        var series = histLoadSeries(key);
+        if (series === null) series = histNewSeries(config.server, model);
+        state.hist.series = series;
+        seedHistoryCharts(series);
+        // Restore the persisted request log (intents/request-log.md
+        // "Persistence"): the visible log is per series (switching
+        // models switches the log; a fresh series shows none), and the
+        // sequence continues from the persisted lastSeq, so row ids
+        // stay unique across reloads and are never reset to 0.
+        state.requestLog = series.log.slice();
+        state.logSeq = series.lastSeq;
+        renderRequestLog(); // restored entries render like live ones
+        renderPersistedHistory(Date.now()); // persisted views from the restored tiers
+      }
+
+      // The start of the tier window containing tMs (epoch ms): the
+      // tier grid for s1/m1/m5, the local start of day for day.
+      function histWindowStartMs(tMs, key) {
+        if (key === 'day') return histStartOfDaySec(tMs) * 1000;
+        return Math.floor(tMs / HIST_TIERS[key].windowMs) * HIST_TIERS[key].windowMs;
+      }
+
+      // Roll up the windows of every tier (finest to coarsest)
+      // against nowMs: a window is complete once its end is at or
+      // before nowMs (for day: once that day's local midnight has
+      // passed). Rolled buckets replace (or create) their coarser
+      // bucket keyed by t, so a double roll-up can never double-count.
+      function rollCompletedTiers(tiers, nowMs) {
+        var order = ['s1', 'm1', 'm5', 'day'];
+        for (var oi = 0; oi < order.length - 1; oi++) {
+          var fineKey = order[oi];
+          var coarseKey = order[oi + 1];
+          var fine = tiers[fineKey] || [];
+          var coarse = tiers[coarseKey] || [];
+          // A roll-up aggregates the buckets of one COARSE window:
+          // the fine buckets are grouped by the coarse window they fall
+          // in, and the window completes once its end is at or before
+          // nowMs (for day: once that day's local midnight has passed).
+          //
+          // The roll-up is a PROJECTION, not a consumption: fine
+          // buckets stay in their own tier until that tier's retention
+          // trims them (histTrim is the only removal mechanism). Per
+          // window, the coarser bucket is re-rolled (replacing the
+          // previous one) while the window is still open OR the fine
+          // tier still fully covers the window (window start at or
+          // after the fine tier's trim cutoff — every fine bucket the
+          // window received is still present, so the re-roll is
+          // complete). Once the fine coverage is gone, a completed
+          // window is FROZEN if it already has its coarser bucket (no
+          // new fine buckets can arrive for it, and re-rolling the
+          // surviving subset would only lose data); otherwise it is
+          // rolled once from what survives (partial windows are legal).
+          var windowMs = HIST_TIERS[coarseKey].windowMs;
+          var fineTier = HIST_TIERS[fineKey];
+          var fineCutoff = Math.floor(nowMs / fineTier.windowMs) * fineTier.windowMs
+            - (fineTier.cap - 1) * fineTier.windowMs;
+          var groups = {};
+          var groupOrder = [];
+          for (var i = 0; i < fine.length; i++) {
+            var b = fine[i];
+            if (!b || typeof b.t !== 'number' || !Number.isFinite(b.t)) continue;
+            var ws = histWindowStartMs(b.t * 1000, coarseKey);
+            if (!groups[ws]) { groups[ws] = []; groupOrder.push(ws); }
+            groups[ws].push(b);
+          }
+          for (var gi = 0; gi < groupOrder.length; gi++) {
+            var startMs = groupOrder[gi];
+            var open = startMs + windowMs > nowMs;
+            var fullCoverage = startMs >= fineCutoff;
+            var at = -1;
+            for (var c = 0; c < coarse.length; c++) {
+              if (coarse[c] && coarse[c].t === Math.floor(startMs / 1000)) { at = c; break; }
+            }
+            if (!open && !fullCoverage && at !== -1) continue; // frozen
+            var rolled = histRollup(groups[startMs], Math.floor(startMs / 1000));
+            if (rolled === null) continue; // never a zero-count bucket
+            if (at !== -1) coarse[at] = rolled; else coarse.push(rolled);
+          }
+          tiers[coarseKey] = coarse;
+        }
+        return tiers;
+      }
+
+      // Persist the active series now: roll up the windows -> trim by
+      // retention -> evict if over the LRU caps -> write
+      // the series payload and the manifest. The in-memory series is
+      // replaced with its rolled-and-trimmed form (same data within
+      // retention, coarser tiers filled in). A failed write disables
+      // persistence for the session.
+      function saveSeries(nowMs) {
+        var series = state.hist.series;
+        if (series === null) return;
+        // The live request log is the source of truth (restored from
+        // the payload on identity adoption, capped at REQUEST_LOG_CAP
+        // by construction): persist it with the series (intents/
+        // request-log.md "Persistence").
+        var log = state.requestLog.slice(0, REQUEST_LOG_CAP);
+        var lastSeq = state.logSeq;
+        var trimmed = histTrim({
+          server: series.server,
+          model: series.model,
+          lastSeen: series.lastSeen,
+          tiers: rollCompletedTiers(series.tiers, nowMs),
+          log: log,
+          lastSeq: lastSeq,
+        }, nowMs);
+        series.tiers = trimmed.tiers;
+        var payload = {
+          server: series.server,
+          model: series.model,
+          lastSeen: series.lastSeen,
+          tiers: trimmed.tiers,
+          log: trimmed.log,
+          lastSeq: trimmed.lastSeq,
+        };
+        var payloadJson = JSON.stringify(payload);
+        // Manifest upsert, then the LRU eviction decision (run before
+        // the manifest write, so the written manifest already excludes
+        // evicted ids; the evicted payloads are removed from storage).
+        var index = histLoadIndex();
+        var entry = { id: series.key, server: series.server, model: series.model, lastSeen: series.lastSeen };
+        var upserted = false;
+        for (var i = 0; i < index.length; i++) {
+          if (index[i].id === series.key) { index[i] = entry; upserted = true; break; }
+        }
+        if (!upserted) index.push(entry);
+        var sizes = {};
+        for (var k = 0; k < index.length; k++) {
+          if (index[k].id === series.key) { sizes[series.key] = payloadJson.length; continue; }
+          var raw = storageGet(histSeriesStorageKey(index[k].id));
+          sizes[index[k].id] = (typeof raw === 'string') ? raw.length : 0;
+        }
+        var toDelete = histEvict(index, sizes, series.key);
+        var deleted = {};
+        for (var d = 0; d < toDelete.length; d++) deleted[toDelete[d]] = true;
+        var manifest = [];
+        for (var m = 0; m < index.length; m++) {
+          if (deleted[index[m].id]) storageRemove(histSeriesStorageKey(index[m].id));
+          else manifest.push(index[m]);
+        }
+        var ok = storageSetSafe(histSeriesStorageKey(series.key), payloadJson);
+        if (ok) ok = storageSetSafe(HIST_INDEX_KEY, JSON.stringify(manifest));
+        if (ok) {
+          state.hist.lastPersistMs = nowMs;
+          series.dirty = false;
+        } else {
+          // A storage that throws (quota, private mode): no further
+          // persist attempts this session; the page keeps running and
+          // the charts keep updating from memory.
+          state.hist.persistDisabled = true;
+        }
+      }
+
+      // Throttled persist attempt: at most one persist per
+      // HIST_PERSIST_INTERVAL_MS; the first persist of a session (no
+      // persist yet) is immediate. The clock is the tick's timestamp
+      // (the same injectable pattern the ticks use — no Date.now() in
+      // the tick path).
+      function saveSeriesThrottled(t) {
+        if (state.hist.persistDisabled) return;
+        var series = state.hist.series;
+        if (series === null || !series.dirty) return;
+        var last = state.hist.lastPersistMs;
+        if (last !== null && t - last < HIST_PERSIST_INTERVAL_MS) return;
+        saveSeries(t);
+      }
+
+      // Persist the dirty active series now, bypassing the throttle
+      // (wall clock when no timestamp is given); a no-op while clean
+      // or persist-disabled.
+      function flushHist(nowMs) {
+        if (state.hist.persistDisabled) return;
+        var series = state.hist.series;
+        if (series === null || !series.dirty) return;
+        saveSeries((typeof nowMs === 'number' && Number.isFinite(nowMs)) ? nowMs : Date.now());
+      }
+
+      // One persisted 1 s sample (a successful /slots tick with an
+      // observed gen rate and a known identity): append the record to
+      // the in-memory s1 tier, advance lastSeen, mark the series
+      // dirty, and attempt a throttled persist. The per-poll counter
+      // deltas are consumed once; a null delta stores 0 (the bucket
+      // skips it — never negative, never NaN).
+      function histSample(t, gen, active, completions) {
+        var series = state.hist.series;
+        if (series === null || gen === null) return;
+        var deltas = state.histDeltas;
+        state.histDeltas = { gen: null, prompt: null }; // consumed once
+        series.tiers.s1.push({
+          t: Math.floor(t / 1000),
+          gs: gen, gc: 1, gm: gen,
+          sm: active,
+          dg: (deltas.gen !== null) ? deltas.gen : 0,
+          dp: (deltas.prompt !== null) ? deltas.prompt : 0,
+          rq: (typeof completions === 'number' && completions > 0) ? completions : 0,
+        });
+        series.lastSeen = t;
+        series.dirty = true;
+        saveSeriesThrottled(t);
+      }
+
       // ---- metrics rendering --------------------------------------------
 
       function renderMetrics(d) {
@@ -1206,6 +1919,7 @@
             totalSlots: typeof props.total_slots === 'number' ? props.total_slots : null,
           };
           renderIdentity();
+          histOnIdentity(); // adopt (or hot-swap) the persisted series
         } catch {
           // offline: keep last-known identity, no crash
         }
@@ -1250,6 +1964,14 @@
           allTimeGenTps: allTimeRate(predictedTotal, predictedSeconds),
           allTimePromptTps: allTimeRate(promptTotal, promptSeconds),
         };
+        // Per-poll counter deltas for the persisted history
+        // (intents/history-persistence.md "I/O and wiring"): computed
+        // before state.metrics is advanced, stashed for the next 1 s
+        // sample, null until the first delta.
+        state.histDeltas = {
+          gen: histCounterDelta(state.metrics.prevPredicted, predictedTotal),
+          prompt: histCounterDelta(state.metrics.prevPrompt, promptTotal),
+        };
         state.metrics = { lastTime: t, prevPredicted: predictedTotal, prevPrompt: promptTotal };
         state.metricsDerived = derived;
         state.gaugeGenTps = derived.genTps; // gauge feeds the gen card as fallback
@@ -1279,6 +2001,8 @@
           return; // offline: keep last-known cards, never throw
         }
         if (!Array.isArray(slots)) return;
+        var completions = 0; // counted per transition (the log is capped,
+        // so a length diff would undercount once it is full)
         for (var i = 0; i < slots.length; i++) {
           var raw = slots[i];
           if (!raw || typeof raw !== 'object' || typeof raw.id !== 'number') continue;
@@ -1328,6 +2052,7 @@
             // the reset (intents/request-log.md), then reset so the
             // next task is fresh
             if (wasActive && !active) {
+              completions++;
               var stats = completionStats(prev.startTime, prev.firstDecodedTime,
                 t, prev.prevDecoded, prev.lastPromptTokens);
               state.requestLog.push({
@@ -1340,6 +2065,10 @@
                 promptTps: stats.promptTps,
               });
               while (state.requestLog.length > REQUEST_LOG_CAP) state.requestLog.shift();
+              // A new entry marks the series dirty so the next persist
+              // or flush writes the log even when no sample lands on
+              // this tick (intents/request-log.md "Persistence").
+              if (state.hist.series) state.hist.series.dirty = true;
             }
             prev.prevDecoded = null;
             prev.prevTime = null;
@@ -1354,8 +2083,9 @@
         }
         renderSlotGrid();
         renderGenTps(); // supersession of the aggregate gen tok/s
-        sampleHistory(); // one history point per successful poll
+        sampleHistory(t, completions); // one history point per successful poll
         renderHistory();
+        renderPersistedHistory(t); // 24 h + 4-week views from the series (cheap at 1 Hz)
         renderRequestLog(); // newest-first, capped at REQUEST_LOG_CAP
       }
 
@@ -1385,13 +2115,18 @@
         }
       }
 
-      // One history sample per successful /slots poll (intents/history.md):
-      // the aggregate gen tok/s (same value as the card; null is not
-      // pushed) and the active-slot count.
-      function sampleHistory() {
-        pushCapped(state.history.activeSlots, activeSlotCount(), CHART_CAP);
+      // One history sample per successful /slots poll (intents/history.md
+      // + intents/history-persistence.md "I/O and wiring"): the
+      // aggregate gen tok/s (same value as the card; null is not
+      // pushed) and the active-slot count feed the session charts; an
+      // observed gen rate with a known identity also appends the
+      // persisted 1 s record.
+      function sampleHistory(t, completions) {
+        var active = activeSlotCount();
+        pushCapped(state.history.activeSlots, active, CHART_CAP);
         var gen = aggregateGenTps(activeSlotRates(), state.gaugeGenTps);
         if (gen !== null) pushCapped(state.history.genTps, gen, CHART_CAP);
+        histSample(t, gen, active, completions);
       }
 
       // Number of slots in the per-slot state map with active === true.
@@ -1663,6 +2398,14 @@
         for (var name in ids) clearInterval(ids[name]);
       }
 
+      // Persist the dirty series when the page goes away or is hidden
+      // (intents/history-persistence.md "I/O and wiring"): a
+      // wall-clock flush that bypasses the throttle.
+      window.addEventListener('pagehide', function () { flushHist(); });
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') flushHist();
+      });
+
       // ---- settings bar (intents/config.md) -------------------------------
 
       var settingsEls = {
@@ -1784,6 +2527,7 @@
       updateClock();
       renderStatus();
       renderIdentity();
+      renderPersistedHistory(Date.now()); // empty state until the series is restored
       // Theme attribute (resolving 'system') + empty charts/-- labels
       // until first samples (intents/theme.md).
       applyConfiguredTheme();
@@ -1820,6 +2564,20 @@
         CHART_CAP: CHART_CAP, // named cap (intents/history.md)
         SPARKLINE_CAP: SPARKLINE_CAP, // named cap (intents/history.md)
         REQUEST_LOG_CAP: REQUEST_LOG_CAP, // named cap (intents/request-log.md)
+        HIST_TIERS: HIST_TIERS, // tier table (intents/history-persistence.md)
+        HIST_SERIES_CAP: HIST_SERIES_CAP, // LRU series cap (intents/history-persistence.md)
+        HIST_SIZE_CAP_BYTES: HIST_SIZE_CAP_BYTES, // LRU size cap (intents/history-persistence.md)
+        histSeriesKey: histSeriesKey, // pure, for unit tests (intents/history-persistence.md)
+        histRollup: histRollup, // pure, for unit tests (intents/history-persistence.md)
+        histTrim: histTrim, // pure, for unit tests (intents/history-persistence.md)
+        histEvict: histEvict, // pure, for unit tests (intents/history-persistence.md)
+        histCounterDelta: histCounterDelta, // pure, for unit tests (intents/history-persistence.md)
+        histWindowStats: histWindowStats, // pure, for unit tests (intents/history-persistence.md)
+        histDailyRows: histDailyRows, // pure, for unit tests (intents/history-persistence.md)
+        HIST_PERSIST_INTERVAL_MS: HIST_PERSIST_INTERVAL_MS, // persist throttle (intents/history-persistence.md)
+        HIST_INDEX_KEY: HIST_INDEX_KEY, // manifest storage key (intents/history-persistence.md)
+        histSeriesStorageKey: histSeriesStorageKey, // series storage key (intents/history-persistence.md)
+        flushHist: flushHist, // persist the dirty series now, bypassing the throttle
         completionStats: completionStats, // pure, for unit tests (intents/request-log.md)
         cacheHitPct: cacheHitPct, // pure, for unit tests (intents/metrics.md)
         allTimeRate: allTimeRate, // pure, for unit tests (intents/metrics.md)
@@ -1830,6 +2588,7 @@
         seriesAvg: seriesAvg, // pure, for unit tests
         drawLineChart: drawLineChart, // pure (data-driven), for unit tests
         renderHistory: renderHistory,
+        renderPersistedHistory: renderPersistedHistory, // 24 h + 4-week views (intents/history-persistence.md)
         // Speculative stats + settings bar (intents/speculative.md, intents/config.md)
         specAcceptPct: specAcceptPct, // pure, for unit tests
         specMeanLen: specMeanLen, // pure, for unit tests

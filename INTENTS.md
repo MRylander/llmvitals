@@ -36,8 +36,26 @@ intent: the file, and what it covers. Keep this index in sync with
 - [`intents/request-log.md`](intents/request-log.md) — the M5
   completed-request log: active→idle transition detection, entry
   fields and the start/first-decoded/completion timing model (gen vs
-  prompt phases, unobservable phases render `--`), last-20 retention,
-  newest-first rendering.
+  prompt phases, unobservable phases render `--`), last-25 retention,
+  newest-first rendering, per-series persistence in the history payload
+  (restored on load, the row-id sequence continues across reloads).
+- [`intents/history-persistence.md`](intents/history-persistence.md)
+  — persisting history per (server, model) in `localStorage`: the
+  storage layout (`llmvitals.hist.index` manifest + per-series
+  payloads), the declining-granularity tier table (5 min of 1 s, 55 min
+  of 1 min, 24 h 05 m of 5 min, 28 complete days), the bucket field legend
+  and average-speed semantics (Σgs/Σgc is speed while generating; Σdg
+  is exact), the uniform rollup (partial windows, empty → null), the
+  retention trim (complete days only, today synthesized at render),
+  LRU eviction (25 series / 3 MB, active series protected), the I/O
+  and page wiring (1 s sample per successful `/slots` tick with
+  counter deltas from `/metrics`, roll-up/trim/evict at persist time,
+  ≤1 persist / 15 s plus `pagehide`/`visibilitychange` flush, restore
+  + chart seeding on load, model hot-swap), and the populated views:
+  the "last 24 h" summary line and the "last 4 weeks" daily table
+  (27 complete days + today synthesized; each bucket counted once in
+  the finest tier retaining it); quota/corruption degrade to
+  non-persistent, never a crash.
 - [`intents/hardware.md`](intents/hardware.md) — the M6 hardware
   section: GPU/CPU/RAM/disk cards + sparklines consuming the `/hw` JSON
   contract (linked, not copied), the detection state machine (2 s fast

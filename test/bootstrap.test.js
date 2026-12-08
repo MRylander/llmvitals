@@ -324,6 +324,6 @@ test('layout: the history charts get a two-column grid and fit their cards', () 
     'chart canvases scale to their card width instead of overflowing it'
   );
 });
-// NOTE: no line-count assertion here — the architecture line budget
-// lives in intents/architecture.md and is revised there when the page
-// outgrows it.
+// NOTE: no line-count assertion here — the architecture file-size
+// standard (no numeric target) lives in intents/architecture.md and is
+// revised there if it ever changes.

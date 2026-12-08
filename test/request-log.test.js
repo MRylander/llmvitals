@@ -7,7 +7,7 @@
 // completes), the entry fields and the timing model (start = first
 // active observation; prompt phase ≈ start → first decoded token; gen
 // phase ≈ first decoded token → completion; an unobservable phase
-// renders `--`), last-20 retention with newest-first rendering, and no
+// renders `--`), last-25 retention with newest-first rendering, and no
 // false entries for never-active or still-active slots.
 //
 // Covers the workload-accounting additions to intents/metrics.md: KV-cache prompt hit
@@ -274,15 +274,15 @@ test('unobservable phase: a request with zero decoded tokens logs tokens 0 and `
 });
 
 // ---------------------------------------------------------------------------
-// Retention (last 20, oldest evicted, newest first)
+// Retention (last 25, oldest evicted, newest first)
 // ---------------------------------------------------------------------------
 
-test('retention: 21 completions -> 20 rows kept, oldest evicted, newest-first', async () => {
+test('retention: 26 completions -> 25 rows kept, oldest evicted, newest-first', async () => {
   const T0 = 1700000000000;
   await withPage('http://localhost/', async (page) => {
     const { llmvitals } = page.window;
     const log = llmvitals.state.requestLog;
-    for (let i = 1; i <= 21; i++) {
+    for (let i = 1; i <= 26; i++) {
       // A full cycle per request: one active poll, one idle poll. The
       // token count is the cycle number, so eviction is observable.
       page.fetchStub.set(SLOTS_URL, () => jsonResponse([activeSlot(0, { nDecoded: i })]));
@@ -290,14 +290,14 @@ test('retention: 21 completions -> 20 rows kept, oldest evicted, newest-first', 
       page.fetchStub.set(SLOTS_URL, () => jsonResponse([idleSlot(0)]));
       await llmvitals.tickSlots(T0 + (i - 1) * 2000 + 1000);
     }
-    assert.equal(log.length, 20, 'cap of 20 entries');
+    assert.equal(log.length, 25, 'cap of 25 entries');
     assert.equal(log[0].tokens, 2, 'the oldest (cycle 1) was evicted');
-    assert.equal(log[19].tokens, 21, 'the newest is the last stored entry');
+    assert.equal(log[24].tokens, 26, 'the newest is the last stored entry');
 
     const rows = logRows(page);
-    assert.equal(rows.length, 20, '20 rendered rows');
-    assert.equal(rows[0].children[2].textContent, '21', 'row 0 is the newest (cycle 21)');
-    assert.equal(rows[19].children[2].textContent, '2', 'the last row is the oldest surviving (cycle 2)');
+    assert.equal(rows.length, 25, '25 rendered rows');
+    assert.equal(rows[0].children[2].textContent, '26', 'row 0 is the newest (cycle 26)');
+    assert.equal(rows[24].children[2].textContent, '2', 'the last row is the oldest surviving (cycle 2)');
     assert.equal(page.errors.length, 0, `page errors: ${page.errors}`);
   });
 });

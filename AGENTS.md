@@ -91,7 +91,9 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   CSS + vanilla JS, one inline `<script>` block, no build step; see
   `intents/architecture.md`), deployed as-is. Its current sections —
   connectivity (status badge, identity line, wall clock), server
-  metrics, slot grid, history charts, request log, hardware cards,
+  metrics, slot grid, history charts, persisted history (last-24-h
+  summary line, last-4-weeks daily table —
+  `intents/history-persistence.md`), request log, hardware cards,
   speculative decoding, the settings bar, and the theme system — are
   each specified by their own intent file; see `INTENTS.md` for the
   index and `intents/` for the details. Keep this bullet a short
@@ -103,9 +105,10 @@ deployed as-is. Everything else is test tooling (devDependencies only):
 - `test/` — tests for `index.html` via jsdom: one file per intent
   area, named after it (`bootstrap.test.js` validates the harness,
   fixtures, and the static page layout; `connectivity`, `metrics`,
-  `slots`, `history`, `request-log`, `hardware`, `speculative`,
-  `config`, and `theme` test their matching intent in `intents/`; see
-  `INTENTS.md`). Tests drive the page through the `window.llmvitals`
+  `slots`, `history`, `history-persistence`, `request-log`,
+  `hardware`, `speculative`, `config`, and `theme` test their matching
+  intent in `intents/`; see `INTENTS.md`). Tests drive the page through
+  the `window.llmvitals`
   API (state, config, tick functions, `stop()`) instead of real
   timers, and page-created timers are unref'd so open jsdom windows can
   never block process exit. `test/helpers/page.js` loads the real
