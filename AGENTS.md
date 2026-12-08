@@ -30,10 +30,10 @@ override a test.
   complex areas, `intents/` may grow into a nested structure with
   subdirectories as needed.
 - `INTENTS.md` at the repo root serves as the lookup directory: a list of
-  every intent file with a one-line summary of what it covers. Its
-  purpose is efficient lookup — finding the right intent quickly, and
-  loading only the context relevant to the task at hand rather than
-  every intent. Keep it in sync.
+  every intent file with a short summary of what it covers. Its purpose is
+  efficient lookup — finding the right intent quickly, and loading only
+  the context relevant to the task at hand rather than every intent. Keep
+  it in sync.
 - Every public API and every important business rule should have an
   intent. When you find an area that does not have one, add it.
 - Intent files are simple and easy for humans to understand and review.
@@ -41,6 +41,10 @@ override a test.
   what it must do, including error behavior and edge cases where they
   matter; **Non-goals** — what it does *not* do, when that clarifies
   scope.
+- How intent files and their index entries are written (so an entry is
+  enough to decide whether to pull the full intent into context, without
+  duplicating its specifics) lives in `intents/writing-intents.md` —
+  read it when creating or editing an intent.
 
 ## Working agreement
 
@@ -125,7 +129,9 @@ deployed as-is. Everything else is test tooling (devDependencies only):
 - `AGENTS.md` — this file: the operating philosophy, conventions, and
   working agreement for anyone (human or agent) working in this repo.
 - `INTENTS.md` — lookup directory of the intent files.
-- `intents/` — intent files: what the code is supposed to do.
+- `intents/` — intent files: what the code is supposed to do, plus
+  `writing-intents.md`, the conventions for writing intents and their
+  index entries.
 - `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`,
   `GEMINI.md` — thin pointer files that direct other coding tools to this
   file; never duplicate this file's content there.
