@@ -2,3 +2,6 @@
 local-planning/
 .vscode
 node_modules/
+
+# Per-feature git worktrees (see AGENTS.md — Git workflow).
+.worktrees/

@@ -85,6 +85,38 @@ Run every command with a reasonable timeout — 60–120 s for quick checks,
 duration for long waits (e.g. `bb thread wait`). A hung command is killed
 and investigated; never block indefinitely.
 
+## Git workflow
+
+Work happens on feature branches in git worktrees — never directly on
+`main`, unless the user explicitly asks for work on `main`. Each feature
+or fix gets its own branch, checked out in its own worktree, so several
+features can progress concurrently without interfering with each other
+or with `main`:
+
+- **One branch + worktree per feature.** Cut a short, descriptive branch
+  from the latest `main` (e.g. `feat/slot-filters`,
+  `fix/history-rollup`) and check it out in `.worktrees/<branch>`:
+  `git fetch origin && git worktree add .worktrees/<branch> -b <branch>
+  origin/main`. Worktrees live under the git-ignored `.worktrees/`
+  directory in the repo root.
+- **Each worktree is a full checkout.** Install dependencies there
+  (`npm install`) before running `npm test` or `npm run lint`;
+  `node_modules/` is not shared between worktrees.
+- **Keep the branch current.** Rebase or merge `main` into the feature
+  branch as needed, so the final merge stays clean.
+- **Squash-merge when ready.** Once the feature is verified (tests and
+  lint pass in its worktree), merge it to `main` as a single squashed
+  commit with a descriptive message — via `git merge --squash` or a
+  squash-merged pull request. `main` stays linear: one commit per merged
+  feature.
+- **Clean up.** After merging, remove the worktree
+  (`git worktree remove .worktrees/<branch>`) and delete the branch;
+  run `git worktree prune` to clear stale entries.
+
+Agent environments that create worktrees automatically (e.g. bb's
+git-worktree plugin) follow the same rules: work on the per-thread
+branch, never on `main` directly.
+
 ## Repository structure
 
 The dashboard itself is a single static file, `index.html` (HTML + CSS
@@ -136,7 +168,8 @@ deployed as-is. Everything else is test tooling (devDependencies only):
   `GEMINI.md` — thin pointer files that direct other coding tools to this
   file; never duplicate this file's content there.
 - `LICENSE` — Apache-2.0.
-- `.gitignore` — ignores `.vscode/`, `node_modules/`, and
+- `.gitignore` — ignores `.vscode/`, `node_modules/`, `.worktrees/`
+  (per-feature git worktrees — see the Git workflow section), and
   `local-planning/` (private planning docs, intentionally kept out of
   the repo). The `local-planning/` entry must not be removed — it is
   what keeps the planning docs untracked.
